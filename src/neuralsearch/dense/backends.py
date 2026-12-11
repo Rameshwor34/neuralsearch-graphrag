@@ -117,7 +117,8 @@ class FaissFlatIndex(VectorIndex):
         self._size_bytes = int(vectors.nbytes)
 
     def _search(self, query: np.ndarray, k: int) -> tuple[list[int], list[float]]:
-        scores, ids = self._index.search(query[None, :], min(k, len(self.vectors or [])))
+        size = self.vectors.shape[0] if self.vectors is not None else 0
+        scores, ids = self._index.search(query[None, :], min(k, size))
         return ids[0].tolist(), scores[0].tolist()
 
 
@@ -182,7 +183,8 @@ class HnswlibIndex(VectorIndex):
         self._size_bytes = int(vectors.nbytes + len(vectors) * self.M * 2 * 4)
 
     def _search(self, query: np.ndarray, k: int) -> tuple[list[int], list[float]]:
-        labels, distances = self._index.knn_query(query, k=min(k, len(self.vectors or [])))
+        size = self.vectors.shape[0] if self.vectors is not None else 0
+        labels, distances = self._index.knn_query(query, k=min(k, size))
         return labels[0].tolist(), (1.0 - distances[0]).tolist()
 
     def set_ef_search(self, ef: int) -> None:
