@@ -1,0 +1,16 @@
+# Assumptions and decisions
+
+Recorded when a choice had to be made without the user in the loop.
+
+| # | Date | Decision | Reason | Revisit when |
+|---|------|----------|--------|--------------|
+| 1 | 2026-12-11 | BEIR SciFact and FiQA as the primary datasets | Public, small enough to index on 16 GB RAM, standard for the baselines in the spec | A larger corpus is needed |
+| 2 | 2026-12-11 | `bge-small-en-v1.5` as the default encoder, `e5-small-v2` as the alternative | Same 384 dims, both fit in 8 GB VRAM, prefixes documented in one table | A stronger GPU encoder is affordable |
+| 3 | 2026-12-11 | Lucene idf form by default; Robertson form behind a flag | Always positive, matches Lucene's `BM25Similarity`; Robertson exists only for the parity test | — |
+| 4 | 2026-12-11 | No stemming in the tokenizer | Keeps the baseline easy to reproduce; SciFact's biomedical terms often stem badly | A Stemmer ablation is added |
+| 5 | 2026-12-11 | Latency measured around a single `search()` call, including query encoding for dense modes | That is what a user waits for; index-only latency is reported separately in the sweep | — |
+| 6 | 2026-12-11 | Parallel index builds (FAISS/hnswlib threads) left at their defaults; our HNSW is single-threaded | Keeps the comparison fair for build time; thread counts are recorded in the JSON | A threaded core is written |
+| 7 | 2026-12-11 | Index memory is an analytic estimate (vectors + links), not RSS | RSS fluctuates with the allocator and the loaded model | A memory profiler pass is added |
+| 8 | 2026-12-11 | Graph mode runs on SciFact and the multi-hop subsets, not on FiQA by default | Building a 57k-passage entity graph costs minutes and the FiQA questions are single-hop | FiQA graph build is timed and included |
+| 9 | 2026-12-11 | Community summaries are extractive unless Ollama answers | No paid service, deterministic results, honest labelling of the method | A local generator model is installed |
+| 10 | 2026-12-11 | Multi-hop corpus = distractor paragraphs of the sampled questions | Keeps the graph small while preserving genuine two-hop structure | Full HotpotQA corpus is indexed |
