@@ -97,12 +97,56 @@ class BEIRDataset:
         }
 
 
+def _complete(folder: Path) -> bool:
+    """True when a dataset folder holds all three required parts.
+
+    An interrupted extraction can leave ``corpus.jsonl`` behind without the
+    qrels; checking every part stops us from trusting a half-written cache.
+    """
+    return (
+        (folder / "corpus.jsonl").exists()
+        and (folder / "queries.jsonl").exists()
+        and any((folder / "qrels").glob("*.tsv"))
+    )
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _download_resumable(url: str, archive: Path, attempts: int = 6) -> None:
+    """Download with HTTP Range resume and retries.
+
+    The BEIR host is slow and drops long reads, so a partial ``.zip.part`` is
+    kept and continued rather than restarted. Each attempt only waits as long as
+    the transfer keeps making progress.
+    """
+    import requests
+
+    tmp = archive.with_suffix(archive.suffix + ".part")
+    for attempt in range(1, attempts + 1):
+        offset = tmp.stat().st_size if tmp.exists() else 0
+        headers = {"Range": f"bytes={offset}-"} if offset else {}
+        try:
+            with requests.get(url, stream=True, timeout=(30, 300), headers=headers) as response:
+                if response.status_code == 416:  # already complete
+                    break
+                response.raise_for_status()
+                mode = "ab" if offset and response.status_code == 206 else "wb"
+                with tmp.open(mode) as handle:
+                    for chunk in response.iter_content(chunk_size=1 << 20):
+                        handle.write(chunk)
+                break
+        except (requests.RequestException, ConnectionError) as exc:
+            size = tmp.stat().st_size if tmp.exists() else 0
+            print(f"[data] download attempt {attempt} failed at {size} bytes: {exc}")
+            if attempt == attempts:
+                raise
+    tmp.replace(archive)
 
 
 def download_beir(name: str, data_dir: Path | None = None, force: bool = False) -> Path:
@@ -116,19 +160,13 @@ def download_beir(name: str, data_dir: Path | None = None, force: bool = False) 
     root = Path(data_dir or DATA_DIR) / "beir"
     root.mkdir(parents=True, exist_ok=True)
     folder = root / name
-    if folder.exists() and not force and (folder / "corpus.jsonl").exists():
+    if folder.exists() and not force and _complete(folder):
         return folder
 
     archive = root / f"{name}.zip"
     if force or not archive.exists():
         url = f"{BEIR_BASE_URL}/{name}.zip"
-        with requests.get(url, stream=True, timeout=120) as response:
-            response.raise_for_status()
-            tmp = archive.with_suffix(".zip.part")
-            with tmp.open("wb") as handle:
-                for chunk in response.iter_content(chunk_size=1 << 20):
-                    handle.write(chunk)
-            tmp.replace(archive)
+        _download_resumable(url, archive)
 
     digest = _sha256(archive)
     pinned = KNOWN_SHA256.get(name, "")
@@ -198,9 +236,9 @@ def load_beir(
 ) -> BEIRDataset:
     """Load a BEIR dataset by name, downloading it on first use."""
     root = Path(data_dir or DATA_DIR) / "beir" / name
-    if download and not (root / "corpus.jsonl").exists():
+    if download and not _complete(root):
         root = download_beir(name, data_dir=data_dir)
-    if not (root / "corpus.jsonl").exists():
+    if not _complete(root):
         raise FileNotFoundError(f"{root} does not contain a BEIR dataset (corpus.jsonl)")
 
     corpus = load_corpus(root / "corpus.jsonl")
