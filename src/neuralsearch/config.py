@@ -48,6 +48,8 @@ def set_seed(seed: int = DEFAULT_SEED) -> None:
     try:
         import torch
 
+        # On this CPU the default thread count oversubscribes under load.
+        torch.set_num_threads(min(16, os.cpu_count() or 8))
         torch.manual_seed(seed)
         if torch.cuda.is_available():
             torch.cuda.manual_seed_all(seed)

@@ -71,7 +71,7 @@ class Encoder:
         model: str = "bge-small-en-v1.5",
         device: str = "auto",
         fp16: bool | None = None,
-        batch_size: int = 64,
+        batch_size: int = 32,
         max_length: int | None = None,
         cache_dir: Path | None = None,
         show_progress: bool = True,
