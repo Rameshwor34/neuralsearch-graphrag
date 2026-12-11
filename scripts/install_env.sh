@@ -1,29 +1,36 @@
 #!/usr/bin/env bash
-# Bootstrap the Python environment for NeuralSearch.
+# Install the Python environment for NeuralSearch.
+#
+# Default: CPU PyTorch (works everywhere, ~250 MB download).
+# GPU:     TORCH_INDEX=https://download.pytorch.org/whl/cu128 ./scripts/install_env.sh
+#          (2.7 GB; required for Blackwell / RTX 50-series sm_120 kernels)
 set -x
-cd "C:/Users/LENOVO/Desktop/neuralsearch-graphrag" || exit 1
+cd "$(dirname "$0")/.." || exit 1
 
-python -m venv .venv || exit 1
 PY=".venv/Scripts/python.exe"
+if [ ! -x "$PY" ]; then
+  python -m venv .venv || exit 1
+fi
 
 "$PY" -m pip install -U pip setuptools wheel
 
-# CUDA 12.8 build: the RTX 5060 (Blackwell, sm_120) needs cu128 wheels.
-"$PY" -m pip install torch --index-url https://download.pytorch.org/whl/cu128 || \
+if [ -n "$TORCH_INDEX" ]; then
+  "$PY" -m pip install torch --index-url "$TORCH_INDEX"
+else
   "$PY" -m pip install torch
+fi
 
 "$PY" -m pip install \
   numpy scipy pandas scikit-learn tqdm pyyaml requests matplotlib \
-  sentence-transformers transformers datasets \
+  sentence-transformers transformers \
   faiss-cpu hnswlib \
   spacy networkx \
   fastapi "uvicorn[standard]" pydantic python-multipart httpx orjson \
-  pytest pytest-cov hypothesis \
+  pytest pytest-cov hypothesis rank_bm25 \
   ruff mypy types-requests types-PyYAML \
   pybind11 cmake ninja
 
-# Optional: BEIR's own evaluator used as a cross-check for our metrics.
-"$PY" -m pip install beir || echo "BEIR_INSTALL_FAILED"
+"$PY" -m pip install -e . || echo "EDITABLE_INSTALL_FAILED"
 
 echo "INSTALL_DONE"
-"$PY" -c "import torch; print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"
+"$PY" -c "import torch; print('torch', torch.__version__, 'cuda', torch.cuda.is_available())"
