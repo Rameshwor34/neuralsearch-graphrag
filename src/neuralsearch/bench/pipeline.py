@@ -222,7 +222,7 @@ class BenchmarkRunner:
 
                     variants = [f"own-hnsw-{b}" for b in available_backends()]
                 for variant in variants:
-                    kind = variant.replace("own-hnsw-", "own-hnsw")
+                    kind = "own-hnsw" if variant.startswith("own-hnsw") else variant
                     kwargs: dict[str, Any] = {"M": M, "ef_construction": ef_construction}
                     if variant.startswith("own-hnsw"):
                         kwargs["compiler"] = variant.rsplit("-", 1)[-1]

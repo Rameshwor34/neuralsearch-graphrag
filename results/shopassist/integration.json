@@ -1,0 +1,115 @@
+{
+  "catalogue": "C:\\Users\\LENOVO\\Desktop\\neuralsearch-graphrag\\data\\shopassist\\products.json",
+  "products": 240,
+  "queries": 240,
+  "records": [
+    {
+      "config": "chroma-default-equivalent",
+      "metrics": {
+        "nDCG@10": 0.3743,
+        "Recall@10": 0.2865,
+        "MRR@10": 0.5554,
+        "nDCG@100": 0.5752,
+        "Recall@100": 0.9963,
+        "MRR@100": 0.5596,
+        "P@10": 0.1958,
+        "queries": 240.0
+      },
+      "latency": {
+        "mean_ms": 233.957,
+        "p50_ms": 224.606,
+        "p95_ms": 389.427,
+        "p99_ms": 431.75,
+        "qps": 4.27
+      }
+    },
+    {
+      "config": "neuralsearch-bm25",
+      "metrics": {
+        "nDCG@10": 0.4039,
+        "Recall@10": 0.3165,
+        "MRR@10": 0.6654,
+        "nDCG@100": 0.5911,
+        "Recall@100": 0.9566,
+        "MRR@100": 0.6676,
+        "P@10": 0.2167,
+        "queries": 240.0
+      },
+      "latency": {
+        "mean_ms": 0.771,
+        "p50_ms": 0.43,
+        "p95_ms": 3.373,
+        "p99_ms": 4.637,
+        "qps": 1296.85
+      }
+    },
+    {
+      "config": "neuralsearch-dense",
+      "metrics": {
+        "nDCG@10": 0.3875,
+        "Recall@10": 0.3013,
+        "MRR@10": 0.5713,
+        "nDCG@100": 0.5876,
+        "Recall@100": 0.9951,
+        "MRR@100": 0.5735,
+        "P@10": 0.2062,
+        "queries": 240.0
+      },
+      "latency": {
+        "mean_ms": 379.432,
+        "p50_ms": 424.041,
+        "p95_ms": 652.818,
+        "p99_ms": 804.155,
+        "qps": 2.64
+      }
+    },
+    {
+      "config": "neuralsearch-hybrid",
+      "metrics": {
+        "nDCG@10": 0.3878,
+        "Recall@10": 0.3011,
+        "MRR@10": 0.5829,
+        "nDCG@100": 0.5876,
+        "Recall@100": 0.9904,
+        "MRR@100": 0.5857,
+        "P@10": 0.2058,
+        "queries": 240.0
+      },
+      "latency": {
+        "mean_ms": 427.717,
+        "p50_ms": 479.667,
+        "p95_ms": 749.852,
+        "p99_ms": 905.016,
+        "qps": 2.34
+      }
+    },
+    {
+      "config": "neuralsearch-hybrid-rerank",
+      "metrics": {
+        "nDCG@10": 0.4061,
+        "Recall@10": 0.3285,
+        "MRR@10": 0.5989,
+        "nDCG@100": 0.53,
+        "Recall@100": 0.72,
+        "MRR@100": 0.6016,
+        "P@10": 0.2246,
+        "queries": 240.0
+      },
+      "latency": {
+        "mean_ms": 1540.254,
+        "p50_ms": 1719.124,
+        "p95_ms": 2366.977,
+        "p99_ms": 2675.947,
+        "qps": 0.65
+      }
+    }
+  ],
+  "headline": {
+    "before": "chroma-default-equivalent",
+    "before_ndcg@10": 0.3743,
+    "after": "neuralsearch-hybrid-rerank",
+    "after_ndcg@10": 0.4061,
+    "before_p95_ms": 389.427,
+    "after_p95_ms": 2366.977
+  }
+}

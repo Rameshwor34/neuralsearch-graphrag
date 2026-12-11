@@ -8,36 +8,46 @@ Started: 2026-12-11
 
 | ID | Milestone | Status | Notes |
 |----|-----------|--------|-------|
-| M1 | BM25 + dense baselines on BEIR SciFact / FiQA | code written | results pending the first benchmark run |
-| M2 | Hybrid RRF + cross-encoder rerank, ablation table | code written | ablation sweep in `benchmarks/run_benchmark.py --ablation` |
-| M3 | Own HNSW (Python, then C++) vs hnswlib | code written | C++ build needs MSVC (installing) |
-| M4 | GraphRAG: entities, communities, multi-hop retrieval | code written | HotpotQA subset script ready |
-| M5 | FastAPI service, demo UI, write-up | code written | write-up pending real numbers |
+| M1 | BM25 + dense baselines on BEIR SciFact / FiQA | SciFact done, FiQA BM25 done | numbers in `results/` |
+| M2 | Hybrid RRF + cross-encoder rerank, ablation table | hybrid done, rerank running | ablation sweep after the main table |
+| M3 | Own HNSW (Python, then C++) vs hnswlib | Python measured, C++ not compiled | own HNSW matches exact recall, 40.8 ms p95 |
+| M4 | GraphRAG: entities, communities, multi-hop retrieval | corpus prepared (2477 passages, 250 questions) | run pending |
+| M5 | FastAPI service, demo UI, write-up | service + UI done, write-up drafted | numbers to be filled from results |
 
-## Current task
+## Measured so far (SciFact, 300 queries, CPU)
 
-Environment install and the first green test run.
+| Config | nDCG@10 | Recall@100 | p95 (ms) |
+|---|---|---|---|
+| bm25 | 0.6611 | 0.8852 | 2.8 |
+| dense-bge-small-flat | 0.7127 | 0.9417 | 121.5 |
+| dense-bge-small-hnswlib | 0.7127 | 0.9417 | 116.3 |
+| dense-bge-small-own-hnsw | 0.7127 | 0.9417 | 40.8 |
+| hybrid-rrf | 0.7009 | 0.9617 | 29.5 |
+
+The hybrid loses nDCG@10 against dense alone on SciFact but wins Recall@100.
+That is recorded as a negative result, not hidden.
 
 ## Blockers
 
-1. Network is slow. The CUDA 12.8 PyTorch wheel is 2.75 GB and downloaded at
-   about 2 MB/min; the install was switched to CPU PyTorch so the whole stack can
-   run. GPU path stays available with
-   `TORCH_INDEX=https://download.pytorch.org/whl/cu128 ./scripts/install_env.sh`.
-2. MSVC Build Tools are installing through winget in the background for the M3
-   C++ core. Until it finishes, the Python HNSW is the active backend.
+1. **No C++ compiler.** The MSVC Build Tools download stalled the network and was
+   stopped so pip could finish. The Python HNSW is the active backend; the C++
+   core is written and has a build script, but it is not compiled in this run.
+2. **The BEIR host times out for `requests` but answers `curl`.** Archives are
+   fetched with curl into `data/beir/*.zip`; the loader verifies the sha256.
+3. **CPU-only.** The CUDA wheel (2.7 GB) was too large for this connection. The
+   encoder runs at ~3 docs/s on SciFact text and the cross-encoder at ~2.5 s per
+   query at depth 50.
 
 ## Decisions
 
-- CPU PyTorch for this run; encoder and reranker still run at usable speed on the
-  i7-13500HX. This is recorded in `docs/ASSUMPTIONS.md`.
-- Graph mode limited to SciFact and the multi-hop subsets: a 57k-passage entity
-  graph on FiQA costs minutes and the questions are single-hop.
+- Rerank depth 50 on SciFact; FiQA gets a smaller depth because CPU cost is
+  linear in depth x queries.
+- Graph mode on SciFact and the HotpotQA subset; not on FiQA (57k passages and
+  single-hop questions).
+- `docs/ASSUMPTIONS.md` holds the running list.
 
 ## Environment notes
 
-- Windows 11, Git Bash for tooling.
-- Desktop resolves to `C:\Users\LENOVO\Desktop` (not OneDrive redirected).
-- git 2.56.0, gh 2.106.0 (authenticated as `Rameshwor34`), Python 3.12.10.
-- CMake and MSVC: installing. `pip install cmake` succeeds; the compiler is the
-  remaining piece.
+- Windows 11, Git Bash, Python 3.12.10 in `.venv`, torch 2.15.0+cpu.
+- 14 logical cores; `torch.set_num_threads(min(16, cpu_count))`.
+- git 2.56.0, gh 2.106.0 as `Rameshwor34`.

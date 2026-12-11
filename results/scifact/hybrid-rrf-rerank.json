@@ -1,0 +1,81 @@
+{
+  "config": "hybrid-rrf-rerank",
+  "dataset": "scifact",
+  "split": "test",
+  "top_k": 100,
+  "metrics": {
+    "nDCG@10": 0.6954,
+    "Recall@10": 0.8256,
+    "MRR@10": 0.6636,
+    "nDCG@100": 0.7234,
+    "Recall@100": 0.9463,
+    "MRR@100": 0.669,
+    "P@10": 0.0927,
+    "queries": 300.0
+  },
+  "latency": {
+    "mean_ms": 7677.549,
+    "p50_ms": 8305.987,
+    "p95_ms": 11389.3,
+    "p99_ms": 12687.324,
+    "qps": 0.13
+  },
+  "index": {
+    "backend": "hybrid-bm25+dense-bge-small-en-v1.5-flat+rerank",
+    "fusion": "rrf",
+    "k_rrf": 60,
+    "depths": [
+      100,
+      100
+    ],
+    "weights": null,
+    "components": [
+      {
+        "documents": 5183,
+        "terms": 35734,
+        "postings": 633514,
+        "avg_doc_len": 225.221,
+        "index_size_bytes": 11318206,
+        "k1": 0.9,
+        "b": 0.4,
+        "idf_mode": "lucene",
+        "backend": "bm25",
+        "build_time_s": 4.131,
+        "size_bytes": 11318206
+      },
+      {
+        "backend": "flat",
+        "vectors": 5183,
+        "dim": 384,
+        "build_time_s": 0.0,
+        "size_bytes": 7961088,
+        "encoder": "bge-small-en-v1.5",
+        "device": "cpu",
+        "fp16": false
+      }
+    ],
+    "reranker": "ms-marco-MiniLM-L-6-v2",
+    "device": "cpu",
+    "fp16": false,
+    "max_length": 512,
+    "depth": 50
+  },
+  "provenance": {
+    "git_sha": "540b7c8951326084d33e1c98e07a7d6c681a0bb7",
+    "git_dirty": true,
+    "seed": 42,
+    "timestamp": "2026-12-11T15:11:05+00:00",
+    "hardware": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+      "cpu_count": 20,
+      "python": "3.12.10",
+      "torch": "2.15.0+cpu",
+      "cuda_available": false
+    }
+  },
+  "notes": "",
+  "documents": 5183,
+  "query_count": 300,
+  "encoder": "bge-small-en-v1.5"
+}

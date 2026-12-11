@@ -1,0 +1,11 @@
+{
+  "command": "benchmarks/run_benchmark.py --datasets fiqa --modes bm25",
+  "datasets": [
+    {
+      "dataset": "fiqa",
+      "configs": [
+        "bm25"
+      ]
+    }
+  ]
+}
