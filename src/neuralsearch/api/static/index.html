@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NeuralSearch · retrieval, measured</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --line: #30363d; --text: #e6edf3;
+    --muted: #8b949e; --accent: #58a6ff; --good: #3fb950; --warn: #d29922;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 28px 24px 12px; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--muted); font-size: 13.5px; }
+  main { padding: 20px 24px 48px; max-width: 1400px; }
+  form { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+  input[type=text] { flex: 1 1 380px; padding: 11px 13px; border-radius: 8px;
+    border: 1px solid var(--line); background: #0b0f14; color: var(--text); font-size: 15px; }
+  select, button { padding: 11px 13px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); font-size: 14px; }
+  button { background: var(--accent); color: #04121f; border: 0; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: progress; }
+  .status { color: var(--muted); font-size: 13px; margin-bottom: 14px; min-height: 18px; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; margin: 0 0 4px; color: var(--accent); }
+  .card .meta { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  ol { margin: 0; padding-left: 18px; }
+  li { margin-bottom: 9px; }
+  .doc { font-size: 12px; color: var(--muted); }
+  .score { font-size: 11px; color: var(--good); margin-left: 6px; }
+  .text { font-size: 13px; margin-top: 2px; }
+  .path { font-size: 12px; color: var(--warn); margin-top: 4px; }
+  .explain { margin-top: 16px; }
+  code { background: #0b0f14; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>NeuralSearch</h1>
+  <p>One query, five retrieval modes. Scores and p95 latency come from the same running stack.</p>
+</header>
+<main>
+  <form id="form">
+    <input id="query" type="text" placeholder="e.g. does aspirin reduce the risk of heart attack" value="does aspirin reduce the risk of heart attack" />
+    <select id="k">
+      <option value="5" selected>top 5</option>
+      <option value="10">top 10</option>
+    </select>
+    <button id="go" type="submit">Compare modes</button>
+  </form>
+  <div class="status" id="status"></div>
+  <div class="grid" id="grid"></div>
+
+  <div class="card explain" id="explain-box" hidden>
+    <h2>Explain</h2>
+    <div class="meta" id="explain-meta"></div>
+    <div id="explain-body"></div>
+  </div>
+</main>
+
+<script>
+const grid = document.getElementById('grid');
+const statusEl = document.getElementById('status');
+const explainBox = document.getElementById('explain-box');
+
+async function run(query, k) {
+  statusEl.textContent = 'Searching across modes…';
+  grid.innerHTML = '';
+  explainBox.hidden = true;
+  document.getElementById('go').disabled = true;
+  try {
+    const res = await fetch('/compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, k: Number(k) })
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    statusEl.textContent = `Query: "${data.query}"`;
+    for (const [mode, payload] of Object.entries(data.modes)) {
+      const card = document.createElement('div');
+      card.className = 'card';
+      const hits = payload.results.map(r => `
+        <li>
+          <div class="doc">#${r.rank} · ${r.doc_id}<span class="score">${r.score.toFixed(4)}</span></div>
+          <div class="text">${escapeHtml(r.text || '')}</div>
+        </li>`).join('');
+      card.innerHTML = `<h2>${mode}</h2>
+        <div class="meta">${payload.latency_ms.toFixed(1)} ms · ${payload.results.length} results</div>
+        <ol>${hits || '<li>no results</li>'}</ol>`;
+      card.addEventListener('click', () => loadExplain(query, payload.results[0]?.doc_id));
+      grid.appendChild(card);
+    }
+    if (data.modes[Object.keys(data.modes)[0]]?.results?.length) {
+      loadExplain(query, data.modes[Object.keys(data.modes)[0]].results[0].doc_id);
+    }
+  } catch (err) {
+    statusEl.textContent = 'Error: ' + err.message;
+  } finally {
+    document.getElementById('go').disabled = false;
+  }
+}
+
+async function loadExplain(query, docId) {
+  if (!docId) return;
+  const res = await fetch(`/explain?query=${encodeURIComponent(query)}&doc_id=${encodeURIComponent(docId)}`);
+  if (!res.ok) return;
+  const data = await res.json();
+  explainBox.hidden = false;
+  document.getElementById('explain-meta').textContent = `doc ${data.doc_id} · per-mode rank and score`;
+  const rows = Object.entries(data.scores).map(([mode, s]) =>
+    `<tr><td><code>${mode}</code></td><td>${s.rank ?? '—'}</td><td>${s.score === null ? '—' : s.score.toFixed(4)}</td></tr>`).join('');
+  let graphPath = '';
+  if (data.graph && data.graph.path) {
+    graphPath = `<div class="path">graph path: ${data.graph.path.join(' → ')}</div>`;
+  }
+  document.getElementById('explain-body').innerHTML = `
+    <table><thead><tr><th>mode</th><th>rank</th><th>score</th></tr></thead><tbody>${rows}</tbody></table>
+    ${graphPath}
+    <p class="text">${escapeHtml(data.document || '')}</p>`;
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+document.getElementById('form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  run(document.getElementById('query').value, document.getElementById('k').value);
+});
+run('does aspirin reduce the risk of heart attack', 5);
+</script>
+</body>
+</html>

@@ -1,0 +1,165 @@
+"""The service layer behind the HTTP endpoints.
+
+Kept free of FastAPI so the same object backs the API, the tests and the demo
+notebook. ``SearchService`` owns a dict of named retrievers plus optional graph
+and reranker references for explanations.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections import Counter, defaultdict
+from collections.abc import Mapping
+from typing import Any
+
+from neuralsearch.retrieval import Retriever
+
+MODES = ("bm25", "dense", "hybrid", "rerank", "graph")
+
+
+class SearchService:
+    """Synchronous search over several modes with per-mode counters."""
+
+    def __init__(
+        self,
+        corpus_ids: list[str],
+        texts: Mapping[str, str],
+        retrievers: Mapping[str, Retriever],
+        graph: object | None = None,
+    ) -> None:
+        self.corpus_ids = list(corpus_ids)
+        self.texts = dict(texts)
+        self.retrievers = dict(retrievers)
+        self.graph = graph
+        self._lock = threading.Lock()
+        self._counts: Counter[str] = Counter()
+        self._latency_ms: defaultdict[str, float] = defaultdict(float)
+        self._errors: Counter[str] = Counter()
+        self.started_at = time.time()
+
+    # ------------------------------------------------------------------ search
+    @property
+    def modes(self) -> list[str]:
+        return sorted(self.retrievers)
+
+    def _retriever(self, mode: str) -> Retriever:
+        if mode not in self.retrievers:
+            raise KeyError(f"mode {mode!r} is not loaded; available: {self.modes}")
+        return self.retrievers[mode]
+
+    def search(self, query: str, mode: str = "hybrid", k: int = 10) -> dict[str, Any]:
+        retriever = self._retriever(mode)
+        start = time.perf_counter()
+        try:
+            hits = retriever.search(query, k=k)
+        except Exception:
+            with self._lock:
+                self._errors[mode] += 1
+            raise
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        with self._lock:
+            self._counts["requests"] += 1
+            self._counts[f"mode:{mode}"] += 1
+            self._latency_ms[mode] += elapsed_ms
+
+        return {
+            "query": query,
+            "mode": mode,
+            "k": k,
+            "latency_ms": round(elapsed_ms, 3),
+            "results": [
+                {
+                    "rank": rank,
+                    "doc_id": doc_id,
+                    "score": round(float(score), 6),
+                    "text": self.texts.get(doc_id, "")[:600],
+                }
+                for rank, (doc_id, score) in enumerate(hits, start=1)
+            ],
+        }
+
+    def compare(self, query: str, k: int = 5, modes: list[str] | None = None) -> dict[str, Any]:
+        """Run several modes on one query for the side-by-side demo view."""
+        chosen = modes or self.modes
+        out: dict[str, Any] = {"query": query, "modes": {}}
+        for mode in chosen:
+            try:
+                out["modes"][mode] = self.search(query, mode=mode, k=k)
+            except KeyError:
+                continue
+        return out
+
+    # ----------------------------------------------------------------- explain
+    def explain(self, query: str, doc_id: str | None = None, k: int = 10) -> dict[str, Any]:
+        """Score breakdown for one document across modes, plus a graph path."""
+        scores: dict[str, Any] = {}
+        for mode in self.modes:
+            retriever = self.retrievers[mode]
+            try:
+                hits = retriever.search(query, k=max(k, 50))
+            except Exception:
+                continue
+            rank = next((i for i, (d, _) in enumerate(hits, 1) if d == doc_id), None)
+            scores[mode] = {
+                "rank": rank,
+                "score": next((float(s) for d, s in hits if d == doc_id), None),
+            }
+            if doc_id is None and hits:
+                doc_id = hits[0][0]
+
+        payload: dict[str, Any] = {
+            "query": query,
+            "doc_id": doc_id,
+            "document": self.texts.get(doc_id or "", "")[:1000],
+            "scores": scores,
+        }
+
+        graph_retriever = self.retrievers.get("graph")
+        if graph_retriever is not None and hasattr(graph_retriever, "explain") and doc_id:
+            try:
+                payload["graph"] = graph_retriever.explain(query, doc_id)
+            except Exception as exc:  # explanation is best effort
+                payload["graph"] = {"error": str(exc)}
+        return payload
+
+    # ----------------------------------------------------------------- metrics
+    def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "uptime_s": round(time.time() - self.started_at, 1),
+                "counts": dict(self._counts),
+                "errors": dict(self._errors),
+                "mean_latency_ms": {
+                    mode: round(self._latency_ms[mode] / max(self._counts[f"mode:{mode}"], 1), 3)
+                    for mode in self._latency_ms
+                },
+                "documents": len(self.corpus_ids),
+                "modes": self.modes,
+            }
+
+    def prometheus(self) -> str:
+        """Prometheus text exposition (counters and a summary of latency)."""
+        snapshot = self.snapshot()
+        lines = [
+            "# HELP neuralsearch_requests_total Search requests served.",
+            "# TYPE neuralsearch_requests_total counter",
+            f"neuralsearch_requests_total {snapshot['counts'].get('requests', 0)}",
+            "# HELP neuralsearch_requests_by_mode_total Requests per mode.",
+            "# TYPE neuralsearch_requests_by_mode_total counter",
+        ]
+        for mode in self.modes:
+            key = f"mode:{mode}"
+            count = snapshot["counts"].get(key, 0)
+            lines.append(f'neuralsearch_requests_by_mode_total{{mode="{mode}"}} {count}')
+        lines += [
+            "# HELP neuralsearch_errors_total Failed requests.",
+            "# TYPE neuralsearch_errors_total counter",
+            f"neuralsearch_errors_total {sum(snapshot['errors'].values())}",
+            "# HELP neuralsearch_mean_latency_ms Mean latency per mode.",
+            "# TYPE neuralsearch_mean_latency_ms gauge",
+        ]
+        for mode, value in snapshot["mean_latency_ms"].items():
+            lines.append(f'neuralsearch_mean_latency_ms{{mode="{mode}"}} {value}')
+        lines.append(f"neuralsearch_documents {snapshot['documents']}")
+        return "\n".join(lines) + "\n"
