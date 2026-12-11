@@ -1,0 +1,51 @@
+{
+  "config": "dense-bge-small-en-v1.5-flat",
+  "dataset": "scifact",
+  "split": "test",
+  "top_k": 100,
+  "metrics": {
+    "nDCG@10": 0.7127,
+    "Recall@10": 0.8362,
+    "MRR@10": 0.6822,
+    "nDCG@100": 0.7364,
+    "Recall@100": 0.9417,
+    "MRR@100": 0.6866,
+    "P@10": 0.0943,
+    "queries": 300.0
+  },
+  "latency": {
+    "mean_ms": 196.594,
+    "p50_ms": 98.489,
+    "p95_ms": 121.515,
+    "p99_ms": 131.208,
+    "qps": 5.09
+  },
+  "index": {
+    "backend": "flat",
+    "vectors": 5183,
+    "dim": 384,
+    "build_time_s": 0.0,
+    "size_bytes": 7961088,
+    "encoder": "bge-small-en-v1.5",
+    "device": "cpu",
+    "fp16": false
+  },
+  "provenance": {
+    "git_sha": "eec03770f801278918d44345c72a49e73bb6a26d",
+    "git_dirty": true,
+    "seed": 42,
+    "timestamp": "2026-12-11T14:27:59+00:00",
+    "hardware": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+      "cpu_count": 20,
+      "python": "3.12.10",
+      "torch": "2.15.0+cpu",
+      "cuda_available": false
+    }
+  },
+  "notes": "",
+  "documents": 5183,
+  "query_count": 300,
+  "encoder": "bge-small-en-v1.5"
+}

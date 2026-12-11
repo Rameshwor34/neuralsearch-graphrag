@@ -14,11 +14,11 @@
     "queries": 300.0
   },
   "latency": {
-    "mean_ms": 1.63,
-    "p50_ms": 1.529,
-    "p95_ms": 2.783,
-    "p99_ms": 3.341,
-    "qps": 613.49
+    "mean_ms": 1.465,
+    "p50_ms": 1.347,
+    "p95_ms": 2.763,
+    "p99_ms": 3.367,
+    "qps": 682.44
   },
   "index": {
     "documents": 5183,
@@ -30,14 +30,14 @@
     "b": 0.4,
     "idf_mode": "lucene",
     "backend": "bm25",
-    "build_time_s": 3.615,
+    "build_time_s": 4.131,
     "size_bytes": 11318206
   },
   "provenance": {
-    "git_sha": "d638b57f69441e14055e209572c26eb859bda9e9",
+    "git_sha": "eec03770f801278918d44345c72a49e73bb6a26d",
     "git_dirty": true,
     "seed": 42,
-    "timestamp": "2026-12-11T13:49:48+00:00",
+    "timestamp": "2026-12-11T14:26:59+00:00",
     "hardware": {
       "platform": "Windows-11-10.0.26300-SP0",
       "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
