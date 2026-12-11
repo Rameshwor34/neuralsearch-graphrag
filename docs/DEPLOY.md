@@ -1,0 +1,57 @@
+# Deploying the demo
+
+Three options, in order of effort. The container path is verified locally; the
+hosted paths need an account, so they are prepared but not executed here.
+
+## 1. Docker (local or any VM)
+
+```bash
+docker compose up --build
+# API + demo UI: http://127.0.0.1:8000
+```
+
+The image installs CPU PyTorch (no CUDA in the container), so encoding is slower
+than on the GPU host but the API contract is identical. First start downloads the
+encoder (~90 MB) and SciFact (~1 MB), then the embeddings are cached in the
+`cache/` volume.
+
+`/health` returns `{"status": "cold", "modes": []}` until the first request
+builds the service; with `NEURALSEARCH_DATASET=scifact` that takes 20–60 s on CPU.
+
+## 2. Render
+
+1. New → Web Service → connect `Rameshwor34/neuralsearch-graphrag`.
+2. Environment: Docker, Dockerfile path `docker/Dockerfile`.
+3. Instance: 2 GB RAM minimum (the encoder plus SciFact vectors fit in ~700 MB).
+4. Health check path: `/health`.
+5. Environment variables: `NEURALSEARCH_DATASET=scifact`,
+   `NEURALSEARCH_DEVICE=cpu`.
+
+Free instances sleep; the first request after a sleep rebuilds the cache and is
+slow. A persistent disk on `/app/cache` avoids re-encoding.
+
+## 3. Hugging Face Spaces (Docker SDK)
+
+1. Create a Space with the Docker SDK.
+2. Push this repo as the Space remote (or copy `docker/Dockerfile` to the Space
+   root and set `EXPOSE 7860`, `CMD ... --port 7860`).
+3. `README.md` front matter for a Space:
+
+```yaml
+---
+title: NeuralSearch
+emoji: 🔎
+colorFrom: blue
+colorTo: gray
+sdk: docker
+app_port: 7860
+---
+```
+
+4. Set `NEURALSEARCH_DEVICE=cpu` in the Space variables.
+
+## Not deployed here
+
+This machine has Docker Desktop but no hosting credentials, so nothing was
+published. The container build and `/health` check are the verification that was
+run; the hosted URLs are left to the owner of the accounts.
