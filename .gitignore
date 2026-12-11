@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# C/C++ build artifacts
+cpp/hnsw/build/
+*.obj
+*.o
+*.so
+*.pyd
+*.dll
+*.lib
+*.exp
+*.ilk
+*.pdb
+CMakeCache.txt
+CMakeFiles/
+
+# Data, caches and generated artifacts (rebuilt by scripts)
+data/
+cache/
+results/large/
+*.index
+*.faiss
+*.npy
+*.npz
+embeddings/
+
+# Logs and local files
+*.log
+.env
+.DS_Store
+Thumbs.db
