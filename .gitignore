@@ -28,9 +28,9 @@ CMakeCache.txt
 CMakeFiles/
 
 # Data, caches and generated artifacts (rebuilt by scripts)
-data/
-cache/
-results/large/
+/data/
+/cache/
+/results/large/
 *.index
 *.faiss
 *.npy
