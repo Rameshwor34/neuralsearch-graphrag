@@ -1,0 +1,72 @@
+[build-system]
+requires = ["setuptools>=69", "wheel", "numpy"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neuralsearch"
+version = "0.1.0"
+description = "Measured lexical + dense + rerank + graph retrieval stack with a from-scratch HNSW"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "Rameshwor Poudel" }]
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "requests>=2.31",
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+dense = [
+    "torch>=2.4",
+    "sentence-transformers>=2.7",
+    "faiss-cpu>=1.8",
+    "hnswlib>=0.8",
+]
+rerank = ["sentence-transformers>=2.7", "torch>=2.4"]
+graph = ["networkx>=3.2", "spacy>=3.7"]
+api = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "httpx>=0.27", "python-multipart>=0.0.9"]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "hypothesis>=6.98",
+    "ruff>=0.5",
+    "mypy>=1.10",
+    "rank_bm25>=0.2.2",
+    "matplotlib>=3.8",
+    "pandas>=2.2",
+    "beir>=2.0; platform_system != 'Windows'",
+]
+
+[project.scripts]
+neuralsearch-bench = "neuralsearch.eval.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ANN001", "ANN201", "RUF"]
+ignore = ["ANN101", "ANN102", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ANN001", "ANN201"]
+"benchmarks/*" = ["ANN001", "ANN201"]
+"c_scripts/*" = ["ANN001", "ANN201"]
+
+[tool.mypy]
+python_version = "3.10"
+mypy_path = "src"
+files = ["src"]
+ignore_missing_imports = true
+warn_unused_ignores = false
