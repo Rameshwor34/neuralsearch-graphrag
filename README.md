@@ -184,17 +184,20 @@ the documents the judges marked relevant?**
 | Metric | Value |
 |---|---|
 | answered / refused | 264 / 36 (12 % refused for low coverage) |
-| mean citation precision | 0.495 |
+| mean citation precision | 0.625 |
 | queries with a relevant doc in the evidence | 0.730 |
 | mean query-term coverage | 0.698 |
-| latency p50 / p95 | 112 ms / 156 ms |
+| latency p50 / p95 | 121 ms / 163 ms |
 
 Reading: 73 % of queries put at least one judged-relevant passage into the
 numbered evidence, so the rest is a retrieval gap, not a writing gap. Of the
-answers, about half of the cited passages are judged relevant — a claim the
-citation supports, but not always the best passage available. Faithfulness of
-the prose is **not** measured: there is no reference answer set, and the script
-says so in every record it writes (`results/scifact/answer_eval.json`).
+answers, 62.5 % of cited passages are judged relevant. The earlier version of
+the writer spread its sentences over the top three passages by query-term
+overlap and scored 0.495; staying inside the passage the retriever ranked first
+is worth +13 points, because a lower-ranked passage that happens to share more
+words is usually not the document the judges marked. Faithfulness of the prose is
+**not** measured: there is no reference answer set, and the script says so in
+every record it writes (`results/scifact/answer_eval.json`).
 
 ```bash
 python benchmarks/evaluate_answers.py --dataset scifact --queries 300 --mode hybrid

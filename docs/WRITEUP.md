@@ -199,12 +199,19 @@ system says it found no evidence instead of returning a confident guess.
 
 What *is* measured: citation precision, using the BEIR judgments as a stand-in
 for reference answers. On 300 SciFact queries in hybrid mode the layer answered
-264 and refused 36 for low coverage. Of the answers, 49.5 % of cited passages
+264 and refused 36 for low coverage. Of the answers, 62.5 % of cited passages
 carry a positive judgment, and 73.0 % of queries had at least one judged-relevant
-passage somewhere in the evidence. The gap between those two numbers is the
-interesting part: for 23.7 points of queries the retriever found a relevant
-passage and the extractive writer cited something else. Answer latency is
-112 ms at p50, almost all of it query encoding.
+passage somewhere in the evidence. Answer latency is 121 ms at p50, almost all of
+it query encoding.
+
+The first version of the writer spread its sentences over the top three passages
+by query-term overlap and scored 0.495. A paired re-run of the two rules on the
+same 300 queries gave 0.465 for the spread rule and 0.587 for staying inside the
+passage the retriever ranked first, so the writer now does that and the official
+run reports 0.625 (it counts only answers, while the paired run counted every
+query). The lesson is the same one the reranker taught: a heuristic that looks
+like it improves the text can overrule a ranking that already contains the
+answer.
 
 What is *not* measured: faithfulness. There is no reference answer text, so no
 claim is made that the prose is correct, only that its citations are checkable
