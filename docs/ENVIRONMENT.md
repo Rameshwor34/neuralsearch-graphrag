@@ -25,8 +25,24 @@ installed or upgraded.
 | docker | present (Docker Desktop) | optional, used for container checks |
 | nvidia-smi | present | GPU 8151 MiB |
 | ollama | present | optional, used for GraphRAG summaries |
-| CMake | installed via pip (`cmake`) | used by the M3 C++ core build |
-| MSVC | not installed | C++ core built with MinGW/`cl` if available, else pure-Python fallback behind the same API |
+| CMake | 4.4.4 | used by the C++ HNSW build |
+| MSVC | Visual Studio 2022 Build Tools, MSVC 19.44 (x64) | builds the C++ HNSW core; found at `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools` |
+| pybind11 | 3.1.0 (in `.venv`) | CMake config used by `scripts/build_cpp.py` |
+
+## Building the C++ core
+
+The extension is optional. With MSVC present, build it from a shell that has the
+compiler on `PATH` (or let CMake pick the Visual Studio generator):
+
+```bash
+python scripts/build_cpp.py            # configure, build, copy the .pyd, probe
+python -c "from neuralsearch.hnsw import available_backends; print(available_backends())"
+# ['cpp', 'python']
+```
+
+The `.pyd` lands in `src/neuralsearch/` and is gitignored. Without it the
+selector falls back to the pure-Python HNSW, and every result record names the
+backend that produced it (`own-hnsw-cpp` or `own-hnsw-python`).
 
 ## Setup script
 

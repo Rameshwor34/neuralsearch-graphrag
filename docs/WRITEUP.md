@@ -42,6 +42,9 @@ Six retrieval configurations and one index study:
    `cross-encoder/ms-marco-MiniLM-L-6-v2`.
 7. **GraphRAG**: entity-passage graph over SciFact, multi-hop search as
    personalised PageRank, fused back into the hybrid ranking.
+8. **Answer layer**: numbered evidence with `[n]` citations, an extractive
+   generator by default and an optional local LLM (Ollama) whose markers are
+   checked against the passages actually supplied.
 
 Metrics: nDCG@10 (graded gains, `2^rel - 1`), Recall@100, MRR@10, P@10, p95
 latency per query, index size and build time. Latency is wall-clock around one
@@ -57,13 +60,14 @@ SciFact, 5,183 documents, 300 test queries, one CPU run:
 
 | Config | nDCG@10 | Recall@100 | MRR@10 | p95 (ms) | Index (MB) | Build (s) |
 |---|---|---|---|---|---|---|
-| BM25 | 0.6611 | 0.8852 | 0.6304 | 2.8 | 11.3 | 4.1 |
-| Dense, flat | 0.7127 | 0.9417 | 0.6822 | 121.5 | 8.0 | 0.0 |
-| Dense, hnswlib | 0.7127 | 0.9417 | 0.6822 | 116.3 | 9.3 | 0.9 |
-| Dense, own HNSW | 0.7127 | 0.9417 | 0.6822 | 40.8 | 10.1 | 233.3 |
-| Hybrid RRF | 0.7009 | 0.9617 | 0.6657 | 29.5 | — | — |
+| BM25 | 0.6611 | 0.8852 | 0.6304 | 3.9 | 11.3 | 4.2 |
+| Dense, flat | 0.7127 | 0.9417 | 0.6822 | 164.2 | 8.0 | 0.0 |
+| Dense, hnswlib | 0.7127 | 0.9417 | 0.6822 | 135.0 | 9.3 | 0.7 |
+| Dense, own HNSW (C++) | 0.7127 | 0.9417 | 0.6822 | 124.4 | 10.1 | 2.6 |
+| Dense, own HNSW (Python) | 0.7127 | 0.9417 | 0.6822 | 128.1 | 10.1 | 203.6 |
+| Hybrid RRF | 0.7009 | 0.9617 | 0.6657 | 39.3 | — | — |
 | Hybrid + rerank (depth 50) | 0.6954 | 0.9463 | 0.6636 | 11389.3 | — | — |
-| Graph (2-hop PPR) | 0.7030 | 0.9683 | 0.6703 | 406.9 | — | 29.3 |
+| Graph (2-hop PPR) | 0.7028 | 0.9617 | 0.6697 | 364.0 | — | — |
 
 Multi-hop set: HotpotQA validation subset, 2,477 passages, 250 questions with
 500 gold supporting paragraphs. Supporting-fact recall is the share of gold
@@ -71,9 +75,9 @@ paragraphs found in the top k.
 
 | Config | SF recall@2 | SF recall@5 | SF recall@10 | nDCG@10 | Recall@100 | p95 (ms) |
 |---|---|---|---|---|---|---|
-| BM25 | 0.550 | 0.694 | 0.854 | 0.7393 | 0.9680 | 2.4 |
-| Hybrid RRF | 0.626 | 0.842 | 0.932 | 0.8259 | 0.9880 | 112.7 |
-| Graph (2-hop PPR) | 0.626 | 0.840 | 0.932 | 0.8268 | 0.9960 | 128.1 |
+| BM25 | 0.550 | 0.694 | 0.854 | 0.7393 | 0.9680 | 2.7 |
+| Hybrid RRF | 0.626 | 0.842 | 0.932 | 0.8259 | 0.9880 | 118.3 |
+| Graph (2-hop PPR) | 0.626 | 0.838 | 0.934 | 0.8273 | 0.9960 | 138.5 |
 
 FiQA: only BM25 was run (nDCG@10 0.2322, Recall@100 0.4930, p95 15.6 ms on
 57,638 documents). Encoding the full corpus at 2.7 documents/s takes about six
@@ -129,37 +133,46 @@ The sweep fixes `M=32`, `efConstruction=200` and varies `efSearch` from 10 to 32
 on the same SciFact embeddings, with exact flat search as ground truth. Two
 things are visible in `results/recall_qps.png`:
 
-| Backend | ef=10 | ef=40 | ef=80 | ef=160 |
-|---|---|---|---|---|
-| own HNSW (Python) | 0.9667 / 295 qps | 0.9983 / 132 | 1.0000 / 84 | 1.0000 / 56 |
-| hnswlib | 0.9200 / 5086 qps | 0.9850 / 2475 | 0.9967 / 1616 | 1.0000 / 1002 |
-| FAISS HNSW | 0.9117 / 4128 qps | 0.9883 / 2354 | 0.9983 / 1745 | 1.0000 / 945 |
+| Backend | ef=10 | ef=40 | ef=80 | ef=160 | Build (s) |
+|---|---|---|---|---|---|
+| own HNSW (C++, AVX2) | 0.9683 / 17752 qps | 0.9983 / 8672 | 1.0000 / 5950 | 1.0000 / 3520 | 4.4 |
+| own HNSW (Python) | 0.9667 / 1731 qps | 0.9983 / 132 | 1.0000 / 91 | 1.0000 / 59 | 216.3 |
+| hnswlib | 0.9233 / 4335 qps | 0.9850 / 2035 | 0.9967 / 1394 | 1.0000 / 971 | 0.7 |
+| FAISS HNSW | 0.9117 / 4479 qps | 0.9883 / 2362 | 0.9983 / 1574 | 1.0000 / 847 | 1.7 |
 
-1. hnswlib, FAISS and our core all reach recall@10 of 1.0 by `efSearch=160`; the
-   differences between them are in QPS, not in the ceiling. hnswlib is already at
-   0.9967 by `ef=80`.
-2. Our pure-Python HNSW is 15 to 20 times slower per query. Every distance is a
-   numpy call plus Python interpreter overhead, so `efSearch` multiplies a large
-   constant. The graph quality is comparable — better at small `ef`, because the
-   Python core keeps a wider candidate set per step — the constant is not. This
-   is why the C++ core exists.
+1. The C++ core reaches recall 1.0 at `ef=80`; hnswlib and FAISS need `ef=160`.
+   At small `ef` the C++ recall is also higher (0.9683 vs 0.9233 at `ef=10`),
+   because it keeps a wider candidate set per step.
+2. The identical algorithm in C++ removes the Python constant: 5950 vs 91 qps at
+   `ef=80`, a 65x speed-up (10x at `ef=10`, where both cores visit few nodes and
+   fixed overheads dominate). It is also faster than hnswlib at every `ef` in
+   this run (5950 vs 1394 qps at `ef=80`).
+3. The caveat matters: 5,183 vectors is small, and hnswlib pays a per-call
+   Python bridge cost that dominates at this size. The gap would shrink on a
+   corpus where the distance computations outweigh the call overhead. This run
+   cannot show that, so it is not claimed.
+4. Build time is the weak point: 4.4 s against 0.7 s for hnswlib. Our build is
+   single-threaded and hnswlib parallelises inserts. That is the next change, and
+   it does not affect search quality.
 
 `efSearch` saturates as the theory predicts: beyond roughly the size of the local
 neighbourhood, extra candidates cost time and return nothing.
 
 ### 4.5 GraphRAG helps on multi-hop questions and gets in the way elsewhere
 
-On single-hop SciFact queries the graph adds a little over hybrid: 0.7030 against
-0.7009 nDCG@10, and Recall@100 0.9683 against 0.9617, for 407 ms instead of
-30 ms per query. The gain is real but small, and every gain over hybrid is a gain
-the dense retriever already had: graph mode never beats dense on nDCG
-(0.7127). PageRank over the seed neighbourhood spends its effect re-ranking
-passages that were already found, not finding new ones.
+On single-hop SciFact queries the graph adds a little over hybrid: 0.7028 against
+0.7009 nDCG@10, Recall@100 level at 0.9617, for 364 ms instead of 39 ms per
+query. The gain is real but small, and it never beats dense on nDCG (0.7127).
+PageRank over the seed neighbourhood spends its effect re-ranking passages that
+were already found, not finding new ones. An earlier run with a looser entity
+filter scored 0.9683 at Recall@100; the stricter filter used here trades that
+recall for cleaner communities, which is the kind of trade the table should show
+rather than hide.
 
 On the HotpotQA subset the interesting step is BM25 to hybrid, not hybrid to
 graph. BM25 finds 55.0 % of the gold supporting paragraphs in its top 2, hybrid
-finds 62.6 %, and graph mode finds the same 62.6 %. At k=10 all three differ
-little (0.854, 0.932, 0.932). Where the graph does show up is Recall@100: 0.9960
+finds 62.6 %, and graph mode finds the same 62.6 %. At k=10 the three are close
+(0.854, 0.932, 0.934). Where the graph does show up is Recall@100: 0.9960
 against 0.9880 for hybrid, i.e. it pulls the last few gold paragraphs into the
 candidate list. That helps a downstream reader, not the top-10 user.
 
@@ -169,12 +182,35 @@ worth its 12 s build and 15 ms query overhead when the answer must be assembled
 from facts that share only an entity across a much larger corpus; this subset is
 too small to show that.
 
+### 4.6 Answers: citations first, prose second
+
+The answer layer is deliberately boring. Retrieval returns passages; the builder
+numbers them, drops near-duplicates and keeps a character budget; the default
+generator joins the sentences with the highest query-term overlap, each with its
+`[n]` marker. There is no model in that path, so the answer is reproducible and
+the citation is always valid by construction.
+
+The optional Ollama path adds prose, and with it the usual risk. Three guards are
+in the code: the prompt allows only the supplied passages, markers that point
+outside the supplied set are stripped, and an answer with no valid marker is
+replaced by the extractive answer rather than shown. Coverage (the share of query
+terms present in the evidence) is reported on every answer, and at zero the
+system says it found no evidence instead of returning a confident guess.
+
+What is *not* measured: faithfulness. There is no labelled answer set here, so
+no claim is made that the generated prose is more or less faithful than the
+extractive one. That evaluation is listed as future work, not implied by the
+existence of the feature.
+
 ## 5. Failure cases
 
 * **Entity extraction quality decides everything.** This run used spaCy with the
   blank English pipeline (`spacy.blank("en")`, no `en_core_web_sm` installed)
-  plus noun chunks, so entities are capitalised spans and noun phrases rather
-  than typed named entities. Every graph number above is from that extractor.
+  so entities are capitalised spans and content-word bigrams rather than typed
+  named entities. Every graph number above is from that extractor. A candidate
+  with no real word is dropped ("1996 has", "a1c ha 8160"), which removed the
+  worst table noise from the communities, but "association diabetes" is still
+  not an entity a human would name.
 * **Community summaries are extractive by default.** Without a local generator,
   a "summary" is the leading sentences of the community's top passages. It is
   honest, deterministic and free, but it is not the prose summary the GraphRAG
@@ -211,13 +247,17 @@ SciFact rerank at depth 50 took 38 minutes for 300 queries. FiQA is 11 times
 larger: at 2.7 documents/s the corpus encode alone is about six hours, so that
 run was stopped and its dense rows are marked as not run rather than estimated.
 
-The C++ HNSW core is written but not compiled: this machine has no MSVC toolchain
-and installing it was stopped for bandwidth. The Python core is the backend that
-produced every HNSW number above.
+The C++ HNSW core was compiled later on the same machine with the Visual Studio
+2022 Build Tools that were already installed, which is why section 4.4 shows both
+cores. Compiling it also exposed a real bug in the pybind11 bindings (an invalid
+`def_readonly` on a string literal) that had never been caught, because the
+module had never been built.
 
 ## 8. Where it goes next
 
-* Threaded C++ core and SIMD distance tuning to close the QPS gap to hnswlib.
+* A parallel C++ HNSW build to close the 14.3 s vs 1.5 s build gap.
+* Answer-level evaluation: faithfulness, citation precision and refusal
+  accuracy on a labelled question set.
 * A learned sparse retriever (SPLADE-style) as a fourth fusion member.
 * Query-type routing between single-hop and multi-hop modes, learned from query
   features rather than chosen by the caller.

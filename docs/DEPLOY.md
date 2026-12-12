@@ -16,7 +16,18 @@ encoder (~90 MB) and SciFact (~1 MB), then the embeddings are cached in the
 `cache/` volume.
 
 `/health` returns `{"status": "cold", "modes": []}` until the first request
-builds the service; with `NEURALSEARCH_DATASET=scifact` that takes 20–60 s on CPU.
+builds the service; with `NEURALSEARCH_DATASET=scifact` that takes 20–60 s on CPU,
+and the first `/answer` or graph query adds the encoder warm-up (about 30 s on the
+development laptop, seconds on GPU).
+
+Optional environment variables:
+
+| Variable | Effect |
+|---|---|
+| `NEURALSEARCH_DATASET` | corpus to load (`scifact` by default) |
+| `NEURALSEARCH_MODEL` | encoder name (`bge-small-en-v1.5`) |
+| `NEURALSEARCH_DEVICE` | `auto`, `cpu` or `cuda` |
+| `NEURALSEARCH_LLM` | `ollama` turns on grounded prose answers; unset means extractive |
 
 ## 2. Render
 
@@ -49,6 +60,17 @@ app_port: 7860
 ```
 
 4. Set `NEURALSEARCH_DEVICE=cpu` in the Space variables.
+
+## Endpoint check
+
+```bash
+curl -s localhost:8000/health | head -c 200
+curl -s -X POST localhost:8000/search -H 'Content-Type: application/json' \
+  -d '{"query": "does aspirin reduce the risk of colorectal cancer", "mode": "hybrid", "k": 3}'
+curl -s -X POST localhost:8000/answer -H 'Content-Type: application/json' \
+  -d '{"query": "does aspirin reduce the risk of colorectal cancer", "mode": "hybrid"}'
+curl -s 'localhost:8000/communities?limit=3'
+```
 
 ## Not deployed here
 

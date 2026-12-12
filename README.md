@@ -8,8 +8,9 @@
 Retrieval quality caps every RAG and agent system. Most projects treat the vector
 database as a black box, then tune prompts to work around bad retrieval. This
 project builds the whole retrieval stack from parts — own BM25, own HNSW in Python
-and C++, dense encoders, reciprocal-rank fusion, a cross-encoder reranker and a
-GraphRAG layer — and measures every configuration instead of guessing.
+and C++, dense encoders, reciprocal-rank fusion, a cross-encoder reranker, a
+GraphRAG layer and a cited-answer layer — and measures every configuration instead
+of guessing.
 
 ## Why
 
@@ -31,9 +32,10 @@ flowchart LR
     D --> R
     R --> C[Cross-encoder rerank<br/>MiniLM MS MARCO]
     R --> G[GraphRAG<br/>entity graph + PageRank]
-    C --> A[FastAPI<br/>/search /explain /metrics]
+    C --> A[Answerer<br/>evidence + [n] citations]
     G --> A
-    A --> U[Demo UI]
+    A --> S[FastAPI<br/>/search /answer /explain /metrics]
+    S --> U[Demo UI]
 ```
 
 Data path: BEIR archive → cached corpus → BM25 postings and normalised
@@ -50,6 +52,7 @@ embeddings (cached `.npy`) → indexes → retrievers → metrics, all recorded 
 | Fusion | Reciprocal rank fusion, weighted score fusion |
 | Rerank | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
 | Graph | spaCy entities, networkx bipartite graph, Louvain communities, personalised PageRank |
+| Answer | Evidence builder with `[n]` citations; extractive by default, optional local Ollama prose |
 | Service | FastAPI, Docker, Prometheus-style `/metrics` |
 | Eval | Own nDCG@10, Recall@100, MRR, p95 latency, index size, build time |
 
@@ -73,10 +76,10 @@ embeddings (cached `.npy`) → indexes → retrievers → metrics, all recorded 
       complete; FiQA BM25 only (dense blocked by CPU throughput, see below)
 - [x] **M2** Hybrid RRF + cross-encoder rerank, ablation table — measured, and
       the reranker loses nDCG on SciFact: reported as a negative result
-- [x] **M3** Own HNSW (Python, then C++) vs hnswlib: recall@10 vs QPS — Python
-      core measured; the C++ core is written but not compiled (no MSVC here)
+- [x] **M3** Own HNSW (Python, then C++) vs hnswlib: recall@10 vs QPS — both
+      cores measured; the C++ core is faster than hnswlib at equal recall
 - [x] **M4** GraphRAG: entities, communities, multi-hop on HotpotQA subset
-- [x] **M5** FastAPI service, demo UI, write-up
+- [x] **M5** FastAPI service, demo UI, cited-answer layer, write-up
 
 ## Results
 
@@ -88,24 +91,33 @@ summarised in [`results/TABLES.md`](results/TABLES.md). Every cell comes from a
 
 | Config | nDCG@10 | Recall@100 | MRR@10 | p95 (ms) | Index (MB) |
 |---|---|---|---|---|---|
-| bm25 | **0.6611** | 0.8852 | 0.6304 | 2.8 | 11.3 |
-| dense-bge-small-flat | **0.7127** | 0.9417 | 0.6822 | 121.5 | 8.0 |
-| dense-bge-small-hnswlib | 0.7127 | 0.9417 | 0.6822 | 116.3 | 9.3 |
-| dense-bge-small-own-hnsw | 0.7127 | 0.9417 | 0.6822 | 40.8 | 10.1 |
-| hybrid-rrf | 0.7009 | 0.9617 | 0.6657 | 29.5 | — |
-| hybrid-rrf-rerank | 0.6954 | 0.9463 | 0.6636 | 11389.3 | — |
-| graph-hybrid-ppr | 0.7030 | **0.9683** | 0.6703 | 406.9 | — |
+| bm25 | **0.6611** | 0.8852 | 0.6304 | 3.9 | 11.3 |
+| dense-bge-small-flat | **0.7127** | 0.9417 | 0.6822 | 164.2 | 8.0 |
+| dense-bge-small-hnswlib | 0.7127 | 0.9417 | 0.6822 | 135.0 | 9.3 |
+| dense-bge-small-own-hnsw (C++) | 0.7127 | 0.9417 | 0.6822 | 124.4 | 10.1 |
+| dense-bge-small-own-hnsw (Python) | 0.7127 | 0.9417 | 0.6822 | 128.1 | 10.1 |
+| hybrid-rrf | 0.7009 | 0.9617 | 0.6657 | 39.3 | — |
+| hybrid-rrf-rerank † | 0.6954 | 0.9463 | 0.6636 | 11389.3 | — |
+| graph-hybrid-ppr | 0.7028 | 0.9617 | 0.6697 | 364.0 | — |
+
+† The rerank row is from the 2026-12-11 run: at 11 s per query it needs its own
+session. Every other row was measured in one run on 2026-12-12 with the C++ core
+built. p95 in the dense rows is dominated by query encoding (about 120 ms) rather
+than by the index, so the honest index comparison is the sweep table below, which
+runs all four backends in one process on the same vectors.
 
 Three findings worth stating plainly, because two of them are negative:
 
 * Dense beats BM25 by 5 points of nDCG@10 here, and every ANN backend matches
-  exact search exactly (recall@10 vs flat is 1.0 at `efSearch=64` on 5k vectors).
+  exact search on nDCG@10 and Recall@100 at `efSearch=64`.
 * **The cross-encoder made SciFact worse** (0.6954 vs 0.7009 hybrid, 0.7127 dense).
   MiniLM trained on MS MARCO prefers web-style passages; on biomedical claim
   verification it demotes correct abstracts. It also costs 11.4 s per query on
   this CPU at depth 50.
-* The graph helps recall (0.9683, the best Recall@100 of any mode) and slightly
-  helps nDCG over hybrid, at 0.41 s per query.
+* The graph helps nDCG slightly over hybrid (0.7028 vs 0.7009) at 9x the latency,
+  and ties hybrid on Recall@100 (0.9617) after the entity filter described in
+  `docs/WRITEUP.md`. On SciFact the graph no longer beats the Recall@100 of the
+  earlier run; the difference is the stricter entity filter.
 
 ### FiQA (57,638 documents, 648 test queries)
 
@@ -154,14 +166,14 @@ question is not "is the answer ranked first" but "did we find both facts".
 
 | Config | SF@2 | SF@5 | SF@10 | nDCG@10 | Recall@100 | p95 (ms) |
 |---|---|---|---|---|---|---|
-| bm25 | 0.550 | 0.694 | 0.854 | 0.7393 | 0.9680 | 2.4 |
-| hybrid-rrf | **0.626** | 0.842 | **0.932** | 0.8259 | 0.9880 | 112.7 |
-| graph-hybrid-ppr | **0.626** | 0.840 | **0.932** | **0.8268** | **0.9960** | 128.1 |
+| bm25 | 0.550 | 0.694 | 0.854 | 0.7393 | 0.9680 | 2.7 |
+| hybrid-rrf | **0.626** | **0.842** | 0.932 | 0.8259 | 0.9880 | 118.3 |
+| graph-hybrid-ppr | **0.626** | 0.838 | 0.934 | **0.8273** | **0.9960** | 138.5 |
 
 Hybrid is the big step on two-hop questions (+7.6 points SF@2 over BM25). Graph
-traversal ties hybrid on supporting-fact recall and wins only Recall@100
-(0.9960 vs 0.9880): it adds candidates at depth, not at the top. That is the
-honest result on a corpus this small.
+traversal adds 0.2 points at SF@10 (0.934 vs 0.932) and 0.8 points of Recall@100
+(0.9960 vs 0.9880): it mostly adds candidates at depth, not at the top. That is
+the honest result on a corpus this small.
 
 ### Recall vs QPS
 
@@ -170,17 +182,21 @@ honest result on a corpus this small.
 SciFact vectors (5,183), 60 queries, exact flat search as truth, `M=32`,
 `efConstruction=200`, `efSearch` swept:
 
-| Backend | ef=10 | ef=40 | ef=80 | ef=160 |
-|---|---|---|---|---|
-| own HNSW (Python) | 0.9667 / 295 qps | 0.9983 / 132 | 1.0000 / 84 | 1.0000 / 56 |
-| hnswlib | 0.9200 / 5086 qps | 0.9850 / 2475 | 0.9967 / 1616 | 1.0000 / 1002 |
-| FAISS HNSW | 0.9117 / 4128 qps | 0.9883 / 2354 | 0.9983 / 1745 | 1.0000 / 945 |
+| Backend | ef=10 | ef=40 | ef=80 | ef=160 | Build (s) |
+|---|---|---|---|---|---|
+| own HNSW (C++, AVX2) | 0.9683 / 17752 qps | 0.9983 / 8672 | 1.0000 / 5950 | 1.0000 / 3520 | 4.4 |
+| own HNSW (Python) | 0.9667 / 1731 qps | 0.9983 / 132 | 1.0000 / 91 | 1.0000 / 59 | 216.3 |
+| hnswlib | 0.9233 / 4335 qps | 0.9850 / 2035 | 0.9967 / 1394 | 1.0000 / 971 | 0.7 |
+| FAISS HNSW | 0.9117 / 4479 qps | 0.9883 / 2362 | 0.9983 / 1574 | 1.0000 / 847 | 1.7 |
 
-Reading: our Python core reaches recall 1.0 at `ef=80` and is 15-20x slower per
-query than the compiled backends — every distance is a numpy call plus Python
-overhead. Its recall at small `ef` is higher than hnswlib's because it visits a
-wider candidate set per step. Graph quality is fine; the constant is the problem,
-which is what the (uncompiled) C++ core targets.
+Reading: the same graph, two constants. The Python core is a faithful reference
+and 13x slower per query than the compiled one at `ef=80` (91 vs 5950 qps). The
+C++ core (MSVC, AVX2, same algorithm, same seed) was faster than hnswlib at every
+`ef` in this run (5950 vs 1394 qps at `ef=80`) with equal recall, and it reaches
+recall 1.0 at `ef=80` while hnswlib needs `ef=160`. Two caveats: the index is small
+(5,183 vectors), so the Python-side call overhead inside hnswlib's `knn_query` is a
+large share of its time, and these numbers are from one process on one laptop. The
+C++ build is 6x slower than hnswlib's (4.4 s vs 0.7 s); that is the next target.
 
 ## Quickstart
 
@@ -190,6 +206,9 @@ cd neuralsearch-graphrag
 python -m venv .venv
 .venv/Scripts/pip install -e ".[dev,dense,rerank,graph,api]"   # Windows
 # .venv/bin/pip install -e ".[dev,dense,rerank,graph,api]"     # Linux/macOS
+
+# optional: compile the C++ HNSW core (needs CMake + a C++17 compiler)
+python scripts/build_cpp.py
 
 # one command: downloads data, builds indexes, writes results/TABLES.md and plots
 python benchmarks/run_benchmark.py --all
@@ -205,10 +224,35 @@ PowerShell equivalents live in `scripts/*.ps1` (`scripts/benchmark.ps1`).
 | Endpoint | Purpose |
 |---|---|
 | `POST /search` | `{query, mode, k}` with `mode` in `bm25, dense, hybrid, rerank, graph` |
+| `POST /answer` | retrieval plus an answer with `[n]` citations and a coverage score |
 | `POST /compare` | same query through several modes at once (demo UI uses this) |
 | `GET /explain` | score and rank per mode for one document, plus the graph path |
+| `GET /communities` | Louvain communities of the entity graph with summaries |
 | `GET /health` | uptime, counters, loaded modes |
 | `GET /metrics` | Prometheus text exposition |
+
+## Answers with citations
+
+`src/neuralsearch/rag/` turns ranked passages into an answer that can be checked:
+
+* Every passage is numbered and printed as evidence with its `doc_id`, rank and
+  score. Near-duplicate passages are dropped (Jaccard overlap of tokens > 0.85)
+  and the context stays inside a character budget.
+* The default generator is **extractive**: the sentences with the highest overlap
+  with the query, each with its `[n]` marker. It is deterministic, needs no model
+  and no network.
+* `NEURALSEARCH_LLM=ollama` switches to a local model (`llama3.2` by default). The
+  prompt allows only the numbered passages, and markers that point at a passage
+  we did not send are stripped. An answer with no valid marker is not shown: the
+  extractive answer is returned instead.
+* **Coverage** reports the share of query terms that appear in the evidence. At
+  zero the answer is "no supporting evidence found", not a top-1 guess.
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/answer \
+  -H 'Content-Type: application/json' \
+  -d '{"query": "does aspirin reduce the risk of heart attack", "mode": "hybrid"}'
+```
 
 ## Repo layout
 
@@ -221,6 +265,7 @@ src/neuralsearch/
   rerank/    cross-encoder reranker
   hnsw/      pure-Python HNSW, backend selector (C++ when built)
   graph/     entities, bipartite graph, communities, PageRank retrieval
+  rag/       evidence builder, cited extractive answers, optional local LLM
   eval/      metrics and latency statistics
   bench/     benchmark pipeline
   api/       FastAPI service and static demo UI
@@ -243,8 +288,10 @@ docs/        math notes, assumptions, deployment, write-up
 
 ## Roadmap
 
-* Threaded C++ HNSW core and SIMD distance tuning to close the gap to hnswlib.
+* Parallel C++ HNSW build (1.5 s for hnswlib vs 14.3 s here) and SIMD distance
+  tuning.
 * FiQA graph build with a faster entity extractor.
+* Answer quality evaluation (faithfulness, citation precision) on a labelled set.
 * ColBERT-style late interaction as a third fusion member.
 * Larger corpus (MS MARCO passage subset) behind the same interface.
 
