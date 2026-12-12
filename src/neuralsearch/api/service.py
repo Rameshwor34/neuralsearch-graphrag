@@ -7,12 +7,14 @@ and reranker references for explanations.
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from typing import Any
 
+from neuralsearch.rag.answer import Answer, Answerer, OllamaClient
 from neuralsearch.retrieval import Retriever
 
 MODES = ("bm25", "dense", "hybrid", "rerank", "graph")
@@ -27,6 +29,7 @@ class SearchService:
         texts: Mapping[str, str],
         retrievers: Mapping[str, Retriever],
         graph: object | None = None,
+        llm: str | None = None,
     ) -> None:
         self.corpus_ids = list(corpus_ids)
         self.texts = dict(texts)
@@ -37,6 +40,16 @@ class SearchService:
         self._latency_ms: defaultdict[str, float] = defaultdict(float)
         self._errors: Counter[str] = Counter()
         self.started_at = time.time()
+        self._communities: list[dict[str, Any]] | None = None
+        # Optional local generator: NEURALSEARCH_LLM=ollama turns on grounded
+        # prose; without it answers stay extractive and deterministic.
+        choice = (llm if llm is not None else os.environ.get("NEURALSEARCH_LLM", "")).lower()
+        self.llm_name = "ollama" if choice == "ollama" else "none"
+        self._answerer = Answerer(
+            self.retrievers,
+            self.texts,
+            llm=OllamaClient() if self.llm_name == "ollama" else None,
+        )
 
     # ------------------------------------------------------------------ search
     @property
@@ -122,6 +135,39 @@ class SearchService:
             except Exception as exc:  # explanation is best effort
                 payload["graph"] = {"error": str(exc)}
         return payload
+
+    # ------------------------------------------------------------------ answer
+    def answer(self, query: str, mode: str | None = None, k: int = 20) -> dict[str, Any]:
+        """Retrieval plus a cited answer (extractive, or local LLM when enabled)."""
+        chosen = mode or ("graph" if "graph" in self.retrievers else "hybrid")
+        self._retriever(chosen)  # fail with KeyError for an unknown mode
+        started = time.perf_counter()
+        try:
+            result: Answer = self._answerer.answer(query, mode=chosen, k=k)
+        except Exception:
+            with self._lock:
+                self._errors[chosen] += 1
+            raise
+        with self._lock:
+            self._counts["answers"] += 1
+            self._counts[f"mode:{chosen}"] += 1
+            self._latency_ms[chosen] += (time.perf_counter() - started) * 1000.0
+        return result.as_dict()
+
+    def communities(self, limit: int = 10) -> list[dict[str, Any]]:
+        """Louvain communities of the entity graph with summaries (cached)."""
+        if self.graph is None:
+            raise KeyError("graph mode is not loaded")
+        with self._lock:
+            if self._communities is None:
+                from neuralsearch.graph.communities import (
+                    community_summaries,
+                    detect_communities,
+                )
+
+                groups = detect_communities(self.graph)  # type: ignore[arg-type]
+                self._communities = community_summaries(self.graph, groups, max_communities=20)  # type: ignore[arg-type]
+            return self._communities[:limit]
 
     # ----------------------------------------------------------------- metrics
     def snapshot(self) -> dict[str, Any]:

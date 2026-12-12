@@ -29,6 +29,12 @@ class CompareRequest(BaseModel):
     modes: list[str] | None = None
 
 
+class AnswerRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=1000)
+    mode: str | None = None
+    k: int = Field(default=20, ge=1, le=100)
+
+
 def create_app(service: SearchService | None = None, bootstrap: bool = True) -> FastAPI:
     """Build the app. Pass ``service`` to inject a stub (used by the tests)."""
 
@@ -91,6 +97,20 @@ def create_app(service: SearchService | None = None, bootstrap: bool = True) -> 
         k: int = Query(default=10, ge=1, le=50),
     ) -> dict[str, Any]:
         return get_service().explain(query, doc_id=doc_id, k=k)
+
+    @app.post("/answer")
+    def answer(request: AnswerRequest) -> dict[str, Any]:
+        try:
+            return get_service().answer(request.query, mode=request.mode, k=request.k)
+        except KeyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/communities")
+    def communities(limit: int = Query(default=10, ge=1, le=20)) -> dict[str, Any]:
+        try:
+            return {"communities": get_service().communities(limit=limit)}
+        except KeyError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     @app.get("/metrics", response_class=PlainTextResponse)
     def metrics() -> str:
