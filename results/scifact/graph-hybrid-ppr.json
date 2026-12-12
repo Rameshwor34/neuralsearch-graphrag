@@ -4,21 +4,21 @@
   "split": "test",
   "top_k": 100,
   "metrics": {
-    "nDCG@10": 0.703,
-    "Recall@10": 0.8168,
-    "MRR@10": 0.6703,
-    "nDCG@100": 0.737,
-    "Recall@100": 0.9683,
-    "MRR@100": 0.6764,
-    "P@10": 0.0917,
+    "nDCG@10": 0.7028,
+    "Recall@10": 0.8176,
+    "MRR@10": 0.6697,
+    "nDCG@100": 0.7353,
+    "Recall@100": 0.9617,
+    "MRR@100": 0.6756,
+    "P@10": 0.092,
     "queries": 300.0
   },
   "latency": {
-    "mean_ms": 362.428,
-    "p50_ms": 360.875,
-    "p95_ms": 406.851,
-    "p99_ms": 461.807,
-    "qps": 2.76
+    "mean_ms": 332.022,
+    "p50_ms": 328.752,
+    "p95_ms": 364.032,
+    "p99_ms": 418.496,
+    "qps": 3.01
   },
   "index": {
     "backend": "graph+hybrid-bm25+dense-bge-small-en-v1.5-flat",
@@ -30,13 +30,13 @@
     "graph": {
       "backend": "entity-passage-graph",
       "passages": 5183,
-      "entities": 35499,
-      "edges": 72492,
-      "avg_degree": 3.56,
+      "entities": 39961,
+      "edges": 74317,
+      "avg_degree": 3.29,
       "min_df": 1,
       "max_df_ratio": 0.25,
       "dropped_entities": 0,
-      "build_time_s": 29.334,
+      "build_time_s": 12.548,
       "extractor": {
         "extractor": "spacy-blank",
         "model": "en_core_web_sm",
@@ -45,10 +45,10 @@
     }
   },
   "provenance": {
-    "git_sha": "540b7c8951326084d33e1c98e07a7d6c681a0bb7",
+    "git_sha": "3959ec4cccd6d308e53d8a22929d5d06f0a3e719",
     "git_dirty": true,
     "seed": 42,
-    "timestamp": "2026-12-11T15:13:27+00:00",
+    "timestamp": "2026-12-12T11:59:34+00:00",
     "hardware": {
       "platform": "Windows-11-10.0.26300-SP0",
       "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",

@@ -1,5 +1,5 @@
 {
-  "config": "dense-bge-small-en-v1.5-own-hnsw",
+  "config": "dense-bge-small-en-v1.5-own-hnsw-python",
   "dataset": "scifact",
   "split": "test",
   "top_k": 100,
@@ -14,17 +14,17 @@
     "queries": 300.0
   },
   "latency": {
-    "mean_ms": 28.901,
-    "p50_ms": 27.712,
-    "p95_ms": 40.803,
-    "p99_ms": 47.989,
-    "qps": 34.6
+    "mean_ms": 98.307,
+    "p50_ms": 107.335,
+    "p95_ms": 128.074,
+    "p99_ms": 143.511,
+    "qps": 10.17
   },
   "index": {
     "backend": "own-hnsw-python",
     "vectors": 5183,
     "dim": 384,
-    "build_time_s": 233.302,
+    "build_time_s": 203.587,
     "size_bytes": 10145432,
     "M": 32,
     "ef_construction": 200,
@@ -36,10 +36,10 @@
     "fp16": false
   },
   "provenance": {
-    "git_sha": "eec03770f801278918d44345c72a49e73bb6a26d",
+    "git_sha": "3959ec4cccd6d308e53d8a22929d5d06f0a3e719",
     "git_dirty": true,
     "seed": 42,
-    "timestamp": "2026-12-11T14:32:33+00:00",
+    "timestamp": "2026-12-12T11:57:31+00:00",
     "hardware": {
       "platform": "Windows-11-10.0.26300-SP0",
       "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",

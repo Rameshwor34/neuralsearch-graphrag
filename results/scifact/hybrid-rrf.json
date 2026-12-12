@@ -14,11 +14,11 @@
     "queries": 300.0
   },
   "latency": {
-    "mean_ms": 23.503,
-    "p50_ms": 22.962,
-    "p95_ms": 29.533,
-    "p99_ms": 34.741,
-    "qps": 42.55
+    "mean_ms": 29.375,
+    "p50_ms": 28.044,
+    "p95_ms": 39.27,
+    "p99_ms": 53.526,
+    "qps": 34.04
   },
   "index": {
     "backend": "hybrid-bm25+dense-bge-small-en-v1.5-flat",
@@ -40,7 +40,7 @@
         "b": 0.4,
         "idf_mode": "lucene",
         "backend": "bm25",
-        "build_time_s": 4.131,
+        "build_time_s": 4.223,
         "size_bytes": 11318206
       },
       {
@@ -56,10 +56,10 @@
     ]
   },
   "provenance": {
-    "git_sha": "eec03770f801278918d44345c72a49e73bb6a26d",
+    "git_sha": "3959ec4cccd6d308e53d8a22929d5d06f0a3e719",
     "git_dirty": true,
     "seed": 42,
-    "timestamp": "2026-12-11T14:32:40+00:00",
+    "timestamp": "2026-12-12T11:57:40+00:00",
     "hardware": {
       "platform": "Windows-11-10.0.26300-SP0",
       "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",

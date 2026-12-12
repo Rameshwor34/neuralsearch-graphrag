@@ -18,11 +18,11 @@
         "queries": 250.0
       },
       "latency": {
-        "mean_ms": 1.203,
-        "p50_ms": 1.095,
-        "p95_ms": 2.424,
-        "p99_ms": 3.067,
-        "qps": 830.99
+        "mean_ms": 1.591,
+        "p50_ms": 1.504,
+        "p95_ms": 2.718,
+        "p99_ms": 3.111,
+        "qps": 628.68
       },
       "index": {
         "documents": 2477,
@@ -34,14 +34,14 @@
         "b": 0.4,
         "idf_mode": "lucene",
         "backend": "bm25",
-        "build_time_s": 1.51,
+        "build_time_s": 1.608,
         "size_bytes": 3146405
       },
       "provenance": {
-        "git_sha": "16eb1160cf5317ff31533ecd933cb7c6a67640ad",
+        "git_sha": "3959ec4cccd6d308e53d8a22929d5d06f0a3e719",
         "git_dirty": true,
         "seed": 42,
-        "timestamp": "2026-12-11T15:36:25+00:00",
+        "timestamp": "2026-12-12T12:07:04+00:00",
         "hardware": {
           "platform": "Windows-11-10.0.26300-SP0",
           "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
@@ -78,11 +78,11 @@
         "queries": 250.0
       },
       "latency": {
-        "mean_ms": 102.214,
-        "p50_ms": 101.668,
-        "p95_ms": 112.677,
-        "p99_ms": 116.531,
-        "qps": 9.78
+        "mean_ms": 252.065,
+        "p50_ms": 104.3,
+        "p95_ms": 118.311,
+        "p99_ms": 140.214,
+        "qps": 3.97
       },
       "index": {
         "backend": "hybrid-bm25+dense-bge-small-en-v1.5-flat",
@@ -104,7 +104,7 @@
             "b": 0.4,
             "idf_mode": "lucene",
             "backend": "bm25",
-            "build_time_s": 1.51,
+            "build_time_s": 1.608,
             "size_bytes": 3146405
           },
           {
@@ -120,10 +120,10 @@
         ]
       },
       "provenance": {
-        "git_sha": "16eb1160cf5317ff31533ecd933cb7c6a67640ad",
+        "git_sha": "3959ec4cccd6d308e53d8a22929d5d06f0a3e719",
         "git_dirty": true,
         "seed": 42,
-        "timestamp": "2026-12-11T15:36:52+00:00",
+        "timestamp": "2026-12-12T12:08:09+00:00",
         "hardware": {
           "platform": "Windows-11-10.0.26300-SP0",
           "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
@@ -150,21 +150,21 @@
       "split": "test",
       "top_k": 100,
       "metrics": {
-        "nDCG@10": 0.8268,
-        "Recall@10": 0.932,
+        "nDCG@10": 0.8273,
+        "Recall@10": 0.934,
         "MRR@10": 0.8987,
-        "nDCG@100": 0.8445,
+        "nDCG@100": 0.8444,
         "Recall@100": 0.996,
         "MRR@100": 0.8987,
-        "P@10": 0.1864,
+        "P@10": 0.1868,
         "queries": 250.0
       },
       "latency": {
-        "mean_ms": 110.089,
-        "p50_ms": 109.575,
-        "p95_ms": 128.063,
-        "p99_ms": 136.164,
-        "qps": 9.08
+        "mean_ms": 114.859,
+        "p50_ms": 116.823,
+        "p95_ms": 138.541,
+        "p99_ms": 146.053,
+        "qps": 8.71
       },
       "index": {
         "backend": "graph+hybrid-bm25+dense-bge-small-en-v1.5-flat",
@@ -176,13 +176,13 @@
         "graph": {
           "backend": "entity-passage-graph",
           "passages": 2477,
-          "entities": 21836,
-          "edges": 34554,
-          "avg_degree": 2.84,
+          "entities": 21641,
+          "edges": 33837,
+          "avg_degree": 2.81,
           "min_df": 1,
           "max_df_ratio": 0.25,
           "dropped_entities": 0,
-          "build_time_s": 11.524,
+          "build_time_s": 10.931,
           "extractor": {
             "extractor": "spacy-blank",
             "model": "en_core_web_sm",
@@ -191,10 +191,10 @@
         }
       },
       "provenance": {
-        "git_sha": "16eb1160cf5317ff31533ecd933cb7c6a67640ad",
+        "git_sha": "3959ec4cccd6d308e53d8a22929d5d06f0a3e719",
         "git_dirty": true,
         "seed": 42,
-        "timestamp": "2026-12-11T15:37:23+00:00",
+        "timestamp": "2026-12-12T12:08:41+00:00",
         "hardware": {
           "platform": "Windows-11-10.0.26300-SP0",
           "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
@@ -211,8 +211,8 @@
       "_path": "C:\\Users\\LENOVO\\Desktop\\neuralsearch-graphrag\\results\\hotpotqa-mini\\graph-hybrid-ppr.json",
       "supporting_fact_recall": {
         "@2": 0.626,
-        "@5": 0.84,
-        "@10": 0.932
+        "@5": 0.838,
+        "@10": 0.934
       }
     }
   ]

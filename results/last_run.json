@@ -1,10 +1,12 @@
 {
-  "command": "benchmarks/run_benchmark.py --datasets fiqa --modes bm25",
+  "command": "benchmarks/run_benchmark.py --datasets hotpotqa-mini --modes bm25,hybrid,graph",
   "datasets": [
     {
-      "dataset": "fiqa",
+      "dataset": "hotpotqa-mini",
       "configs": [
-        "bm25"
+        "bm25",
+        "hybrid-rrf",
+        "graph-hybrid-ppr"
       ]
     }
   ]
