@@ -33,6 +33,14 @@ def test_regex_extractor_finds_capitalised_phrases():
     assert len(entities) <= 32
 
 
+def test_numeric_noise_is_not_an_entity():
+    extractor = EntityExtractor(backend="regex")
+    entities = extractor.extract("In 1996 has 2000 six studies of HbA1c levels and risk.")
+    assert "1996 has" not in entities
+    assert "2000 six" not in entities
+    assert all(any(c.isalpha() for c in entity) for entity in entities)
+
+
 def test_graph_is_bipartite(graph_obj):
     graph = graph_obj.graph
     for u, v in graph.edges:

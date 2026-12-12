@@ -24,6 +24,8 @@ _STOP = frozenset(
 
 _PUNCT_RE = re.compile(r"[^\w\s-]")
 _SPACE_RE = re.compile(r"\s+")
+_WORD_RE = re.compile(r"[a-z]{4,}")
+_DIGIT_RE = re.compile(r"\d")
 _CAP_PHRASE_RE = re.compile(r"\b(?:[A-Z][\w\-]*)(?:\s+(?:[A-Z][\w\-]*|[a-z]{1,2})){0,4}\b")
 
 
@@ -112,6 +114,12 @@ class EntityExtractor:
         for raw in raw_entities:
             entity = normalise_entity(raw)
             if len(entity) < self.min_chars or entity in seen or entity.isdigit():
+                continue
+            # Require one real word: drops table noise such as "1996 has" or
+            # "a1c ha 8160" that a parser without NER happily calls a noun chunk.
+            if not _WORD_RE.search(entity):
+                continue
+            if len(_DIGIT_RE.findall(entity)) > len(entity) * 0.4:
                 continue
             seen.add(entity)
             out.append(entity)
