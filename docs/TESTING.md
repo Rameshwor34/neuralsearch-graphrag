@@ -31,12 +31,18 @@ Python 3.10 and 3.12 for every push to `main`.
 | `test_rag.py` | evidence numbering, dedupe, char budget, coverage/refusal, citation validation, LLM fallback |
 | `test_api.py` | `/search`, `/compare`, `/explain`, `/answer`, `/communities`, `/metrics`, validation errors |
 | `test_report.py` | result records and table generation |
+| `test_ui_smoke.py` | the demo page in Chromium: answer with citations, citation jump, refusal badge, empty and over-long query errors, communities panel |
 
 Tests that need the C++ extension skip when it is absent
 (`@pytest.mark.skipif("cpp" not in available_backends())`), so a machine without a
 compiler still runs a green suite. No test needs the network, a GPU or a model
 download: the encoders and rerankers are replaced by stubs in the API tests and
 not imported at all in the graph and RAG tests.
+
+The browser tests need Playwright and its Chromium build, and skip when either is
+missing (`pytest.importorskip`). They start their own uvicorn server on a free
+loopback port with a stub service, so they are not skipped in CI when the browser
+is installed there.
 
 ## Tests that are not here
 

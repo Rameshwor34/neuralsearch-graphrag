@@ -42,6 +42,39 @@ Data path: BEIR archive → cached corpus → BM25 postings and normalised
 embeddings (cached `.npy`) → indexes → retrievers → metrics, all recorded in
 `results/*.json` with git SHA, seed and hardware.
 
+## Demo UI (checked in a real browser)
+
+![Answer with citations](docs/screenshots/ui-answer.png)
+
+One query returns a cited answer, every mode side by side, the graph explanation
+behind the top hit and the entity communities. Each `[n]` marker in the answer is
+a link to the evidence card it came from; clicking it scrolls to that card and
+highlights it as used.
+
+![Entity communities](docs/screenshots/ui-communities.png)
+
+Screenshots are captured from the running service with
+`python scripts/capture_ui.py --base-url http://127.0.0.1:8000/`. The interaction
+checks are automated in `tests/test_ui_smoke.py`: Playwright drives Chromium
+against an in-process stub server (no model, no data, no network) and covers the
+normal answer, the citation jump, the refusal badge, an empty query, an over-long
+query and the communities panel:
+
+```bash
+python -m pip install playwright && python -m playwright install chromium
+python -m pytest tests/test_ui_smoke.py
+```
+
+What the browser run found and what was fixed: form validation errors used to be
+dumped into the status line as raw JSON (now a sentence such as `query: String
+should have at least 1 character`), a failed query used to leave the previous
+answer on screen (now hidden), and the health chip stayed on "cold start" until a
+page reload (now refreshed after every successful query). One limitation stays:
+the demo's own example query, *does aspirin reduce the risk of heart attack*, is
+refused at 40 % coverage although the corpus has on-topic passages — the corpus
+says "reduces" and the query says "reduce", and coverage compares literal word
+forms. It is measured, not hidden: see `docs/WRITEUP.md` §5.
+
 ## Stack
 
 | Layer | Choice |
