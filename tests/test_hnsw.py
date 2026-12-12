@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from neuralsearch.hnsw.python_hnsw import HNSW
+from neuralsearch.hnsw.selector import available_backends, get_hnsw_class
 
 
 @pytest.fixture(scope="module")
@@ -124,3 +125,44 @@ def test_wrong_dimension_raises():
     graph = HNSW(dim=4)
     with pytest.raises(ValueError):
         graph.add(np.zeros(5, dtype=np.float32))
+
+
+@pytest.mark.skipif("cpp" not in available_backends(), reason="C++ extension not built")
+def test_cpp_core_matches_python_recall(clustered_data):
+    """The compiled core must answer at least as well as the reference."""
+    points, queries = clustered_data
+    params = {"M": 16, "ef_construction": 100, "ef_search": 100}
+    cpp_graph = get_hnsw_class("cpp")(dim=points.shape[1], **params, seed=42)
+    cpp_graph.add_batch(points)
+    assert len(cpp_graph) == len(points)
+    assert cpp_graph.kind == "cpp"
+    assert cpp_graph.stats()["backend"] == "own-hnsw-cpp"
+    assert "python" in available_backends()
+
+    reference = build(points, **params)
+    cpp_hits = 0.0
+    py_hits = 0.0
+    for query in queries:
+        truth = set(reference.brute_force(query, k=10))
+        cpp_ids, scores = cpp_graph.search(query, k=10, ef=100)
+        py_ids, _ = reference.search(query, k=10, ef=100)
+        cpp_hits += len(set(cpp_ids) & truth) / max(len(truth), 1)
+        py_hits += len(set(py_ids) & truth) / max(len(truth), 1)
+        assert all(-1.001 <= score <= 1.001 for score in scores)
+
+    cpp_recall = cpp_hits / len(queries)
+    py_recall = py_hits / len(queries)
+    assert cpp_recall >= 0.9, f"C++ recall@10 too low: {cpp_recall:.3f}"
+    # Same algorithm and parameters: the two cores must agree closely.
+    assert cpp_recall >= py_recall - 0.05, f"cpp {cpp_recall:.3f} vs python {py_recall:.3f}"
+
+
+@pytest.mark.skipif("cpp" not in available_backends(), reason="C++ extension not built")
+def test_cpp_core_handles_many_vectors():
+    rng = np.random.default_rng(3)
+    points = rng.normal(size=(3000, 24)).astype(np.float32)
+    graph = get_hnsw_class("cpp")(dim=24, M=16, ef_construction=80, ef_search=64, seed=1)
+    graph.add_batch(points)
+    ids, _ = graph.search(points[17], k=5, ef=64)
+    assert ids[0] == 17
+    assert graph.stats()["vectors"] == 3000
