@@ -6,133 +6,297 @@
 <title>NeuralSearch · retrieval, measured</title>
 <style>
   :root {
-    --bg: #0d1117; --panel: #161b22; --line: #30363d; --text: #e6edf3;
-    --muted: #8b949e; --accent: #58a6ff; --good: #3fb950; --warn: #d29922;
+    --bg: #0b0f14; --panel: #131920; --panel-2: #0f151c; --line: #26303b;
+    --text: #e6edf3; --muted: #8b98a5; --accent: #58a6ff; --good: #3fb950;
+    --warn: #d29922; --bad: #f85149; --radius: 10px;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { padding: 28px 24px 12px; border-bottom: 1px solid var(--line); }
-  h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.01em; }
-  header p { margin: 0; color: var(--muted); font-size: 13.5px; }
-  main { padding: 20px 24px 48px; max-width: 1400px; }
-  form { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
-  input[type=text] { flex: 1 1 380px; padding: 11px 13px; border-radius: 8px;
-    border: 1px solid var(--line); background: #0b0f14; color: var(--text); font-size: 15px; }
-  select, button { padding: 11px 13px; border-radius: 8px; border: 1px solid var(--line);
+  a { color: var(--accent); }
+  header { padding: 22px 24px 16px; border-bottom: 1px solid var(--line);
+           background: linear-gradient(180deg, #111823, var(--bg)); }
+  .brand { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 21px; letter-spacing: -0.01em; }
+  .tag { font-size: 11px; text-transform: uppercase; letter-spacing: .10em;
+         color: var(--muted); border: 1px solid var(--line); border-radius: 999px;
+         padding: 2px 9px; }
+  header p { margin: 8px 0 0; color: var(--muted); font-size: 13.5px; max-width: 88ch; }
+  main { padding: 20px 24px 64px; max-width: 1240px; }
+  section { margin-bottom: 26px; }
+  h2.section { font-size: 12px; text-transform: uppercase; letter-spacing: .10em;
+               color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  form { display: flex; gap: 10px; flex-wrap: wrap; }
+  input[type=text] { flex: 1 1 380px; padding: 12px 14px; border-radius: var(--radius);
+    border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-size: 15px; }
+  input[type=text]:focus { outline: 2px solid #1f6feb; outline-offset: 1px; }
+  select, button { padding: 12px 14px; border-radius: var(--radius); border: 1px solid var(--line);
     background: var(--panel); color: var(--text); font-size: 14px; }
   button { background: var(--accent); color: #04121f; border: 0; font-weight: 600; cursor: pointer; }
-  button:disabled { opacity: .5; cursor: progress; }
-  .status { color: var(--muted); font-size: 13px; margin-bottom: 14px; min-height: 18px; }
-  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
-  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; margin: 0 0 4px; color: var(--accent); }
-  .card .meta { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
-  ol { margin: 0; padding-left: 18px; }
+  button.secondary { background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    font-weight: 500; }
+  button:disabled { opacity: .55; cursor: progress; }
+  .status { color: var(--muted); font-size: 13px; margin: 12px 0; min-height: 18px; }
+  .status.error { color: var(--bad); }
+  .card { background: var(--panel); border: 1px solid var(--line);
+          border-radius: var(--radius); padding: 14px 16px; }
+  .card h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+             margin: 0 0 6px; color: var(--accent); }
+  .meta { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px;
+           border: 1px solid var(--line); color: var(--muted); margin-right: 6px; }
+  .badge.good { color: var(--good); border-color: #1f4d2b; }
+  .badge.warn { color: var(--warn); border-color: #4d3d16; }
+  .answer { font-size: 15.5px; line-height: 1.65; }
+  .answer sup a { text-decoration: none; font-weight: 700; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
+  ol { margin: 0; padding-left: 20px; }
   li { margin-bottom: 9px; }
   .doc { font-size: 12px; color: var(--muted); }
   .score { font-size: 11px; color: var(--good); margin-left: 6px; }
-  .text { font-size: 13px; margin-top: 2px; }
-  .path { font-size: 12px; color: var(--warn); margin-top: 4px; }
-  .explain { margin-top: 16px; }
-  code { background: #0b0f14; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  .text { font-size: 13px; margin-top: 2px; color: #cfd8e3; }
+  .snippet { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .path { font-size: 12px; color: var(--warn); margin-top: 6px; word-break: break-word; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  .cites { display: grid; gap: 8px; margin-top: 12px; }
+  .cite { border-left: 2px solid var(--line); padding-left: 10px; }
+  .cite.hit { border-left-color: var(--accent); }
+  .muted { color: var(--muted); }
+  .hidden { display: none; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  .community { border-top: 1px solid var(--line); padding: 10px 0; }
+  .community:first-child { border-top: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .chip { font-size: 11.5px; background: var(--panel-2); border: 1px solid var(--line);
+          border-radius: 999px; padding: 1px 8px; color: var(--muted); }
 </style>
 </head>
 <body>
 <header>
-  <h1>NeuralSearch</h1>
-  <p>One query, five retrieval modes. Scores and p95 latency come from the same running stack.</p>
-</header>
-<main>
-  <form id="form">
-    <input id="query" type="text" placeholder="e.g. does aspirin reduce the risk of heart attack" value="does aspirin reduce the risk of heart attack" />
-    <select id="k">
-      <option value="5" selected>top 5</option>
-      <option value="10">top 10</option>
-    </select>
-    <button id="go" type="submit">Compare modes</button>
-  </form>
-  <div class="status" id="status"></div>
-  <div class="grid" id="grid"></div>
-
-  <div class="card explain" id="explain-box" hidden>
-    <h2>Explain</h2>
-    <div class="meta" id="explain-meta"></div>
-    <div id="explain-body"></div>
+  <div class="brand">
+    <h1>NeuralSearch</h1>
+    <span class="tag">BM25 · dense · hybrid · rerank · graph</span>
+    <span class="tag" id="health">checking…</span>
   </div>
+  <p>One query through every retrieval mode of the running stack, with a cited answer,
+     per-mode ranks, the graph path behind a hit and the entity communities.</p>
+</header>
+
+<main>
+  <section>
+    <form id="form">
+      <input id="query" type="text" aria-label="query"
+             placeholder="e.g. does aspirin reduce the risk of heart attack"
+             value="does aspirin reduce the risk of heart attack" />
+      <select id="mode" aria-label="answer mode">
+        <option value="" selected>best mode</option>
+        <option value="bm25">bm25</option>
+        <option value="dense">dense</option>
+        <option value="hybrid">hybrid</option>
+        <option value="rerank">rerank</option>
+        <option value="graph">graph</option>
+      </select>
+      <select id="k" aria-label="top k">
+        <option value="5" selected>top 5</option>
+        <option value="10">top 10</option>
+        <option value="20">top 20</option>
+      </select>
+      <button id="go" type="submit">Search</button>
+      <button id="comm" type="button" class="secondary">Communities</button>
+    </form>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+  </section>
+
+  <section id="answer-section" class="hidden">
+    <h2 class="section">Answer with citations</h2>
+    <div class="card">
+      <div class="meta" id="answer-meta"></div>
+      <div class="answer" id="answer-body"></div>
+      <div class="cites" id="answer-cites"></div>
+    </div>
+  </section>
+
+  <section id="compare-section" class="hidden">
+    <h2 class="section">Every mode, side by side</h2>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section id="explain-section" class="hidden">
+    <h2 class="section">Why this passage</h2>
+    <div class="card">
+      <div class="meta" id="explain-meta"></div>
+      <div id="explain-body"></div>
+    </div>
+  </section>
+
+  <section id="communities-section" class="hidden">
+    <h2 class="section">Entity communities (Louvain on the entity projection)</h2>
+    <div class="card" id="communities-body"></div>
+  </section>
 </main>
 
 <script>
-const grid = document.getElementById('grid');
-const statusEl = document.getElementById('status');
-const explainBox = document.getElementById('explain-box');
+const $ = (id) => document.getElementById(id);
+const statusEl = $('status');
 
-async function run(query, k) {
-  statusEl.textContent = 'Searching across modes…';
-  grid.innerHTML = '';
-  explainBox.hidden = true;
-  document.getElementById('go').disabled = true;
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function citeMarkers(text) {
+  return escapeHtml(text).replace(/\[(\d{1,2})\]/g,
+    (_, n) => `<sup><a href="#cite-${n}">[${n}]</a></sup>`);
+}
+
+function setStatus(msg, isError = false) {
+  statusEl.textContent = msg;
+  statusEl.classList.toggle('error', isError);
+}
+
+async function postJson(url, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.text()) || res.statusText);
+  return res.json();
+}
+
+async function checkHealth() {
   try {
-    const res = await fetch('/compare', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, k: Number(k) })
-    });
-    if (!res.ok) throw new Error(await res.text());
-    const data = await res.json();
-    statusEl.textContent = `Query: "${data.query}"`;
-    for (const [mode, payload] of Object.entries(data.modes)) {
-      const card = document.createElement('div');
-      card.className = 'card';
-      const hits = payload.results.map(r => `
-        <li>
-          <div class="doc">#${r.rank} · ${r.doc_id}<span class="score">${r.score.toFixed(4)}</span></div>
-          <div class="text">${escapeHtml(r.text || '')}</div>
-        </li>`).join('');
-      card.innerHTML = `<h2>${mode}</h2>
-        <div class="meta">${payload.latency_ms.toFixed(1)} ms · ${payload.results.length} results</div>
-        <ol>${hits || '<li>no results</li>'}</ol>`;
-      card.addEventListener('click', () => loadExplain(query, payload.results[0]?.doc_id));
-      grid.appendChild(card);
-    }
-    if (data.modes[Object.keys(data.modes)[0]]?.results?.length) {
-      loadExplain(query, data.modes[Object.keys(data.modes)[0]].results[0].doc_id);
-    }
+    const res = await fetch('/health');
+    const body = await res.json();
+    const modes = (body.modes || []).join(', ');
+    $('health').textContent = body.status === 'ok'
+      ? `${body.documents} docs · ${modes}`
+      : 'cold start';
+  } catch {
+    $('health').textContent = 'offline';
+  }
+}
+
+async function run(query, k, mode) {
+  setStatus('Searching across modes…');
+  $('go').disabled = true;
+  $('compare-section').classList.remove('hidden');
+  $('explain-section').classList.add('hidden');
+  $('grid').innerHTML = '';
+  try {
+    const [answer, compare] = await Promise.all([
+      postJson('/answer', { query, k: Math.max(Number(k), 5), mode: mode || null }),
+      postJson('/compare', { query, k: Number(k) }),
+    ]);
+    setStatus(`"${query}" · answer in ${answer.latency_ms.toFixed(0)} ms via ${answer.mode}`);
+    renderAnswer(answer);
+    renderCompare(compare, query);
+    const first = Object.values(compare.modes)[0];
+    if (first?.results?.length) loadExplain(query, first.results[0].doc_id);
   } catch (err) {
-    statusEl.textContent = 'Error: ' + err.message;
+    setStatus('Error: ' + err.message, true);
   } finally {
-    document.getElementById('go').disabled = false;
+    $('go').disabled = false;
+  }
+}
+
+function renderAnswer(answer) {
+  $('answer-section').classList.remove('hidden');
+  const badges = [
+    `<span class="badge ${answer.method === 'extractive' ? 'good' : ''}">${answer.method}</span>`,
+    `<span class="badge">mode ${answer.mode}</span>`,
+    `<span class="badge">coverage ${(answer.coverage * 100).toFixed(0)}%</span>`,
+    `<span class="badge">${answer.latency_ms.toFixed(0)} ms</span>`,
+  ];
+  if (answer.insufficient_evidence) badges.unshift('<span class="badge warn">insufficient evidence</span>');
+  $('answer-meta').innerHTML = badges.join('');
+  $('answer-body').innerHTML = citeMarkers(answer.answer);
+  $('answer-cites').innerHTML = answer.evidence.map(e => {
+    const used = answer.cited.includes(e.marker) ? ' hit' : '';
+    return `<div class="cite${used}" id="cite-${e.marker}">
+      <div class="doc"><code>[${e.marker}]</code> ${escapeHtml(e.doc_id)}
+        <span class="score">score ${e.score.toFixed(4)} · rank ${e.rank}</span></div>
+      <div class="snippet">${escapeHtml(e.snippet)}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderCompare(compare, query) {
+  const grid = $('grid');
+  for (const [mode, payload] of Object.entries(compare.modes)) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    const hits = payload.results.map(r => `
+      <li>
+        <div class="doc">#${r.rank} · ${escapeHtml(r.doc_id)}<span class="score">${r.score.toFixed(4)}</span></div>
+        <div class="text">${escapeHtml(r.text || '')}</div>
+      </li>`).join('');
+    card.innerHTML = `<h3>${escapeHtml(mode)}</h3>
+      <div class="meta">${payload.latency_ms.toFixed(1)} ms · ${payload.results.length} results</div>
+      <ol>${hits || '<li class="muted">no results</li>'}</ol>`;
+    card.addEventListener('click', () => loadExplain(query, payload.results[0]?.doc_id));
+    grid.appendChild(card);
   }
 }
 
 async function loadExplain(query, docId) {
   if (!docId) return;
-  const res = await fetch(`/explain?query=${encodeURIComponent(query)}&doc_id=${encodeURIComponent(docId)}`);
-  if (!res.ok) return;
-  const data = await res.json();
-  explainBox.hidden = false;
-  document.getElementById('explain-meta').textContent = `doc ${data.doc_id} · per-mode rank and score`;
-  const rows = Object.entries(data.scores).map(([mode, s]) =>
-    `<tr><td><code>${mode}</code></td><td>${s.rank ?? '—'}</td><td>${s.score === null ? '—' : s.score.toFixed(4)}</td></tr>`).join('');
-  let graphPath = '';
-  if (data.graph && data.graph.path) {
-    graphPath = `<div class="path">graph path: ${data.graph.path.join(' → ')}</div>`;
+  try {
+    const res = await fetch(`/explain?query=${encodeURIComponent(query)}&doc_id=${encodeURIComponent(docId)}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    $('explain-section').classList.remove('hidden');
+    $('explain-meta').innerHTML = `doc <code>${escapeHtml(data.doc_id)}</code> · rank and score per mode`;
+    const rows = Object.entries(data.scores).map(([mode, s]) =>
+      `<tr><td><code>${escapeHtml(mode)}</code></td><td>${s.rank ?? '—'}</td>
+       <td>${s.score === null || s.score === undefined ? '—' : Number(s.score).toFixed(4)}</td></tr>`).join('');
+    let graph = '';
+    if (data.graph) {
+      const entities = (data.graph.shared_entities || []).map(e => `<span class="chip">${escapeHtml(e)}</span>`).join('');
+      graph = `<div class="path">${data.graph.path
+        ? 'graph path: ' + data.graph.path.map(escapeHtml).join(' → ')
+        : 'no graph bridge from the top seed'}</div>
+        ${entities ? `<div class="chips">${entities}</div>` : ''}`;
+    }
+    $('explain-body').innerHTML = `
+      <table><thead><tr><th>mode</th><th>rank</th><th>score</th></tr></thead><tbody>${rows}</tbody></table>
+      ${graph}
+      <p class="text">${escapeHtml(data.document || '')}</p>`;
+  } catch { /* explanation is best effort */ }
+}
+
+async function loadCommunities() {
+  setStatus('Building communities…');
+  try {
+    const res = await fetch('/communities?limit=8');
+    if (!res.ok) throw new Error(await res.text());
+    const { communities } = await res.json();
+    $('communities-section').classList.remove('hidden');
+    $('communities-body').innerHTML = communities.length ? communities.map(c => `
+      <div class="community">
+        <div class="doc">#${c.community_id} · ${c.size} entities · ${escapeHtml(c.method)}</div>
+        <div class="chips">${c.entities.slice(0, 16).map(e => `<span class="chip">${escapeHtml(e)}</span>`).join('')}</div>
+        <div class="text">${escapeHtml(c.summary)}</div>
+      </div>`).join('') : '<p class="muted">No communities: the graph is not loaded or has no entities.</p>';
+    setStatus(`Loaded ${communities.length} communities`);
+  } catch (err) {
+    $('communities-section').classList.remove('hidden');
+    $('communities-body').innerHTML = `<p class="muted">Communities unavailable: ${escapeHtml(err.message)}</p>`;
+    setStatus('Communities unavailable', true);
   }
-  document.getElementById('explain-body').innerHTML = `
-    <table><thead><tr><th>mode</th><th>rank</th><th>score</th></tr></thead><tbody>${rows}</tbody></table>
-    ${graphPath}
-    <p class="text">${escapeHtml(data.document || '')}</p>`;
 }
 
-function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
-
-document.getElementById('form').addEventListener('submit', (e) => {
+$('form').addEventListener('submit', (e) => {
   e.preventDefault();
-  run(document.getElementById('query').value, document.getElementById('k').value);
+  run($('query').value.trim(), $('k').value, $('mode').value);
 });
-run('does aspirin reduce the risk of heart attack', 5);
+$('comm').addEventListener('click', loadCommunities);
+
+checkHealth();
+run('does aspirin reduce the risk of heart attack', 5, '');
 </script>
 </body>
 </html>
