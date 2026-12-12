@@ -1,0 +1,54 @@
+{
+  "config": "bm25",
+  "dataset": "hotpotqa-mini",
+  "split": "test",
+  "top_k": 100,
+  "metrics": {
+    "nDCG@10": 0.7393,
+    "Recall@10": 0.854,
+    "MRR@10": 0.8327,
+    "nDCG@100": 0.7722,
+    "Recall@100": 0.968,
+    "MRR@100": 0.8337,
+    "P@10": 0.1708,
+    "queries": 250.0
+  },
+  "latency": {
+    "mean_ms": 1.203,
+    "p50_ms": 1.095,
+    "p95_ms": 2.424,
+    "p99_ms": 3.067,
+    "qps": 830.99
+  },
+  "index": {
+    "documents": 2477,
+    "terms": 22429,
+    "postings": 152526,
+    "avg_doc_len": 96.288,
+    "index_size_bytes": 3146405,
+    "k1": 0.9,
+    "b": 0.4,
+    "idf_mode": "lucene",
+    "backend": "bm25",
+    "build_time_s": 1.51,
+    "size_bytes": 3146405
+  },
+  "provenance": {
+    "git_sha": "16eb1160cf5317ff31533ecd933cb7c6a67640ad",
+    "git_dirty": true,
+    "seed": 42,
+    "timestamp": "2026-12-11T15:36:25+00:00",
+    "hardware": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+      "cpu_count": 20,
+      "python": "3.12.10",
+      "torch": "2.15.0+cpu",
+      "cuda_available": false
+    }
+  },
+  "notes": "",
+  "documents": 2477,
+  "query_count": 250,
+  "encoder": "bge-small-en-v1.5"
+}

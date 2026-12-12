@@ -25,7 +25,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     runner = BenchmarkRunner(args.dataset)
-    sweep = runner.hnsw_sweep(efs=tuple(args.efs), n_queries=min(args.queries, len(runner.query_ids)))
+    n_queries = min(args.queries, len(runner.query_ids))
+    sweep = runner.hnsw_sweep(efs=tuple(args.efs), n_queries=n_queries)
     out = RESULTS_DIR / args.dataset / "hnsw_sweep.json"
     write_json(out, sweep)
     print("wrote", out)

@@ -21,7 +21,12 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "beir"
 
 
-def write_dataset(name: str, corpus: dict[str, str], queries: dict[str, str], qrels: dict[str, set[str]]) -> Path:
+def write_dataset(
+    name: str,
+    corpus: dict[str, str],
+    queries: dict[str, str],
+    qrels: dict[str, set[str]],
+) -> Path:
     root = DATA / name
     (root / "qrels").mkdir(parents=True, exist_ok=True)
     with (root / "corpus.jsonl").open("w", encoding="utf-8") as handle:

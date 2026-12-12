@@ -1,0 +1,219 @@
+{
+  "dataset": "hotpotqa-mini",
+  "hops": 2,
+  "records": [
+    {
+      "config": "bm25",
+      "dataset": "hotpotqa-mini",
+      "split": "test",
+      "top_k": 100,
+      "metrics": {
+        "nDCG@10": 0.7393,
+        "Recall@10": 0.854,
+        "MRR@10": 0.8327,
+        "nDCG@100": 0.7722,
+        "Recall@100": 0.968,
+        "MRR@100": 0.8337,
+        "P@10": 0.1708,
+        "queries": 250.0
+      },
+      "latency": {
+        "mean_ms": 1.203,
+        "p50_ms": 1.095,
+        "p95_ms": 2.424,
+        "p99_ms": 3.067,
+        "qps": 830.99
+      },
+      "index": {
+        "documents": 2477,
+        "terms": 22429,
+        "postings": 152526,
+        "avg_doc_len": 96.288,
+        "index_size_bytes": 3146405,
+        "k1": 0.9,
+        "b": 0.4,
+        "idf_mode": "lucene",
+        "backend": "bm25",
+        "build_time_s": 1.51,
+        "size_bytes": 3146405
+      },
+      "provenance": {
+        "git_sha": "16eb1160cf5317ff31533ecd933cb7c6a67640ad",
+        "git_dirty": true,
+        "seed": 42,
+        "timestamp": "2026-12-11T15:36:25+00:00",
+        "hardware": {
+          "platform": "Windows-11-10.0.26300-SP0",
+          "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+          "cpu_count": 20,
+          "python": "3.12.10",
+          "torch": "2.15.0+cpu",
+          "cuda_available": false
+        }
+      },
+      "notes": "",
+      "documents": 2477,
+      "query_count": 250,
+      "encoder": "bge-small-en-v1.5",
+      "_path": "C:\\Users\\LENOVO\\Desktop\\neuralsearch-graphrag\\results\\hotpotqa-mini\\bm25.json",
+      "supporting_fact_recall": {
+        "@2": 0.55,
+        "@5": 0.694,
+        "@10": 0.854
+      }
+    },
+    {
+      "config": "hybrid-rrf",
+      "dataset": "hotpotqa-mini",
+      "split": "test",
+      "top_k": 100,
+      "metrics": {
+        "nDCG@10": 0.8259,
+        "Recall@10": 0.932,
+        "MRR@10": 0.8931,
+        "nDCG@100": 0.8415,
+        "Recall@100": 0.988,
+        "MRR@100": 0.8931,
+        "P@10": 0.1864,
+        "queries": 250.0
+      },
+      "latency": {
+        "mean_ms": 102.214,
+        "p50_ms": 101.668,
+        "p95_ms": 112.677,
+        "p99_ms": 116.531,
+        "qps": 9.78
+      },
+      "index": {
+        "backend": "hybrid-bm25+dense-bge-small-en-v1.5-flat",
+        "fusion": "rrf",
+        "k_rrf": 60,
+        "depths": [
+          100,
+          100
+        ],
+        "weights": null,
+        "components": [
+          {
+            "documents": 2477,
+            "terms": 22429,
+            "postings": 152526,
+            "avg_doc_len": 96.288,
+            "index_size_bytes": 3146405,
+            "k1": 0.9,
+            "b": 0.4,
+            "idf_mode": "lucene",
+            "backend": "bm25",
+            "build_time_s": 1.51,
+            "size_bytes": 3146405
+          },
+          {
+            "backend": "flat",
+            "vectors": 2477,
+            "dim": 384,
+            "build_time_s": 0.0,
+            "size_bytes": 3804672,
+            "encoder": "bge-small-en-v1.5",
+            "device": "cpu",
+            "fp16": false
+          }
+        ]
+      },
+      "provenance": {
+        "git_sha": "16eb1160cf5317ff31533ecd933cb7c6a67640ad",
+        "git_dirty": true,
+        "seed": 42,
+        "timestamp": "2026-12-11T15:36:52+00:00",
+        "hardware": {
+          "platform": "Windows-11-10.0.26300-SP0",
+          "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+          "cpu_count": 20,
+          "python": "3.12.10",
+          "torch": "2.15.0+cpu",
+          "cuda_available": false
+        }
+      },
+      "notes": "",
+      "documents": 2477,
+      "query_count": 250,
+      "encoder": "bge-small-en-v1.5",
+      "_path": "C:\\Users\\LENOVO\\Desktop\\neuralsearch-graphrag\\results\\hotpotqa-mini\\hybrid-rrf.json",
+      "supporting_fact_recall": {
+        "@2": 0.626,
+        "@5": 0.842,
+        "@10": 0.932
+      }
+    },
+    {
+      "config": "graph-hybrid-ppr",
+      "dataset": "hotpotqa-mini",
+      "split": "test",
+      "top_k": 100,
+      "metrics": {
+        "nDCG@10": 0.8268,
+        "Recall@10": 0.932,
+        "MRR@10": 0.8987,
+        "nDCG@100": 0.8445,
+        "Recall@100": 0.996,
+        "MRR@100": 0.8987,
+        "P@10": 0.1864,
+        "queries": 250.0
+      },
+      "latency": {
+        "mean_ms": 110.089,
+        "p50_ms": 109.575,
+        "p95_ms": 128.063,
+        "p99_ms": 136.164,
+        "qps": 9.08
+      },
+      "index": {
+        "backend": "graph+hybrid-bm25+dense-bge-small-en-v1.5-flat",
+        "hops": 2,
+        "alpha": 0.85,
+        "seed_k": 30,
+        "k_rrf": 60,
+        "weight": 0.7,
+        "graph": {
+          "backend": "entity-passage-graph",
+          "passages": 2477,
+          "entities": 21836,
+          "edges": 34554,
+          "avg_degree": 2.84,
+          "min_df": 1,
+          "max_df_ratio": 0.25,
+          "dropped_entities": 0,
+          "build_time_s": 11.524,
+          "extractor": {
+            "extractor": "spacy-blank",
+            "model": "en_core_web_sm",
+            "noun_chunks": true
+          }
+        }
+      },
+      "provenance": {
+        "git_sha": "16eb1160cf5317ff31533ecd933cb7c6a67640ad",
+        "git_dirty": true,
+        "seed": 42,
+        "timestamp": "2026-12-11T15:37:23+00:00",
+        "hardware": {
+          "platform": "Windows-11-10.0.26300-SP0",
+          "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+          "cpu_count": 20,
+          "python": "3.12.10",
+          "torch": "2.15.0+cpu",
+          "cuda_available": false
+        }
+      },
+      "notes": "",
+      "documents": 2477,
+      "query_count": 250,
+      "encoder": "bge-small-en-v1.5",
+      "_path": "C:\\Users\\LENOVO\\Desktop\\neuralsearch-graphrag\\results\\hotpotqa-mini\\graph-hybrid-ppr.json",
+      "supporting_fact_recall": {
+        "@2": 0.626,
+        "@5": 0.84,
+        "@10": 0.932
+      }
+    }
+  ]
+}

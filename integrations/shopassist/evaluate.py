@@ -31,7 +31,6 @@ for path in (ROOT / "src", ROOT):
         sys.path.insert(0, str(path))
 
 from integrations.shopassist.adapter import NeuralSearchCollection, product_to_text  # noqa: E402
-
 from neuralsearch.config import RESULTS_DIR, set_seed, write_json  # noqa: E402
 from neuralsearch.eval.metrics import evaluate, latency_stats  # noqa: E402
 

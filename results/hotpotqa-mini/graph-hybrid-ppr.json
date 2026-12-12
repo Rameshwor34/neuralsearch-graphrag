@@ -1,0 +1,65 @@
+{
+  "config": "graph-hybrid-ppr",
+  "dataset": "hotpotqa-mini",
+  "split": "test",
+  "top_k": 100,
+  "metrics": {
+    "nDCG@10": 0.8268,
+    "Recall@10": 0.932,
+    "MRR@10": 0.8987,
+    "nDCG@100": 0.8445,
+    "Recall@100": 0.996,
+    "MRR@100": 0.8987,
+    "P@10": 0.1864,
+    "queries": 250.0
+  },
+  "latency": {
+    "mean_ms": 110.089,
+    "p50_ms": 109.575,
+    "p95_ms": 128.063,
+    "p99_ms": 136.164,
+    "qps": 9.08
+  },
+  "index": {
+    "backend": "graph+hybrid-bm25+dense-bge-small-en-v1.5-flat",
+    "hops": 2,
+    "alpha": 0.85,
+    "seed_k": 30,
+    "k_rrf": 60,
+    "weight": 0.7,
+    "graph": {
+      "backend": "entity-passage-graph",
+      "passages": 2477,
+      "entities": 21836,
+      "edges": 34554,
+      "avg_degree": 2.84,
+      "min_df": 1,
+      "max_df_ratio": 0.25,
+      "dropped_entities": 0,
+      "build_time_s": 11.524,
+      "extractor": {
+        "extractor": "spacy-blank",
+        "model": "en_core_web_sm",
+        "noun_chunks": true
+      }
+    }
+  },
+  "provenance": {
+    "git_sha": "16eb1160cf5317ff31533ecd933cb7c6a67640ad",
+    "git_dirty": true,
+    "seed": 42,
+    "timestamp": "2026-12-11T15:37:23+00:00",
+    "hardware": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+      "cpu_count": 20,
+      "python": "3.12.10",
+      "torch": "2.15.0+cpu",
+      "cuda_available": false
+    }
+  },
+  "notes": "",
+  "documents": 2477,
+  "query_count": 250,
+  "encoder": "bge-small-en-v1.5"
+}

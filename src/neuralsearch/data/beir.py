@@ -22,9 +22,9 @@ import hashlib
 import json
 import shutil
 import zipfile
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
 
 from neuralsearch.config import DATA_DIR
 
@@ -155,7 +155,6 @@ def download_beir(name: str, data_dir: Path | None = None, force: bool = False) 
     The archive is cached in ``<data_dir>/beir/<name>.zip`` and the extracted
     folder in ``<data_dir>/beir/<name>``. Nothing is fetched twice.
     """
-    import requests
 
     root = Path(data_dir or DATA_DIR) / "beir"
     root.mkdir(parents=True, exist_ok=True)
@@ -220,7 +219,9 @@ def load_qrels(path: Path) -> dict[str, dict[str, int]]:
             handle.seek(0)  # header-less TREC file
             header = ""
         for line in handle:
-            parts = line.split()
+            # Tab-separated ids can contain spaces (paragraph titles in
+            # HotpotQA), so only fall back to whitespace splitting without tabs.
+            parts = line.rstrip("\n").split("\t") if "\t" in line else line.split()
             if len(parts) < 3:
                 continue
             qid, did, rel = parts[0], parts[1], parts[2]

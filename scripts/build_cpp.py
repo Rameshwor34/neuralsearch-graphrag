@@ -42,7 +42,10 @@ def main() -> int:
 
     cmake = args.cmake or shutil.which("cmake")
     if cmake is None:
-        print("cmake not found. Install it with `pip install cmake` or winget install Kitware.CMake.")
+        print(
+            "cmake not found. Install it with `pip install cmake` "
+            "or `winget install Kitware.CMake`."
+        )
         return 2
 
     if args.clean and BUILD.exists():
@@ -55,7 +58,7 @@ def main() -> int:
         str(SOURCE),
         "-B",
         str(BUILD),
-        f"-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_BUILD_TYPE=Release",
         f"-Dpybind11_DIR={find_pybind11()}",
         f"-DPython_EXECUTABLE={sys.executable}",
     ]
@@ -78,8 +81,9 @@ def main() -> int:
         shutil.copy2(path, TARGET / path.name)
         print(f"copied {path.name} -> {TARGET}")
 
+    probe = "from neuralsearch.hnsw import available_backends; print(available_backends())"
     check = subprocess.run(
-        [sys.executable, "-c", "from neuralsearch.hnsw import available_backends; print(available_backends())"],
+        [sys.executable, "-c", probe],
         text=True,
         capture_output=True,
     )

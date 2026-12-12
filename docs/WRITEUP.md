@@ -53,8 +53,32 @@ threading inside hnswlib and FAISS; seeds are fixed and recorded.
 
 ## 3. What the numbers say
 
-*To be completed from the measured runs; the tables in `results/TABLES.md` are
-the source of truth.*
+SciFact, 5,183 documents, 300 test queries, one CPU run:
+
+| Config | nDCG@10 | Recall@100 | MRR@10 | p95 (ms) | Index (MB) | Build (s) |
+|---|---|---|---|---|---|---|
+| BM25 | 0.6611 | 0.8852 | 0.6304 | 2.8 | 11.3 | 4.1 |
+| Dense, flat | 0.7127 | 0.9417 | 0.6822 | 121.5 | 8.0 | 0.0 |
+| Dense, hnswlib | 0.7127 | 0.9417 | 0.6822 | 116.3 | 9.3 | 0.9 |
+| Dense, own HNSW | 0.7127 | 0.9417 | 0.6822 | 40.8 | 10.1 | 233.3 |
+| Hybrid RRF | 0.7009 | 0.9617 | 0.6657 | 29.5 | — | — |
+| Hybrid + rerank (depth 50) | 0.6954 | 0.9463 | 0.6636 | 11389.3 | — | — |
+| Graph (2-hop PPR) | 0.7030 | 0.9683 | 0.6703 | 406.9 | — | 29.3 |
+
+Multi-hop set: HotpotQA validation subset, 2,477 passages, 250 questions with
+500 gold supporting paragraphs. Supporting-fact recall is the share of gold
+paragraphs found in the top k.
+
+| Config | SF recall@2 | SF recall@5 | SF recall@10 | nDCG@10 | Recall@100 | p95 (ms) |
+|---|---|---|---|---|---|---|
+| BM25 | 0.550 | 0.694 | 0.854 | 0.7393 | 0.9680 | 2.4 |
+| Hybrid RRF | 0.626 | 0.842 | 0.932 | 0.8259 | 0.9880 | 112.7 |
+| Graph (2-hop PPR) | 0.626 | 0.840 | 0.932 | 0.8268 | 0.9960 | 128.1 |
+
+FiQA: only BM25 was run (nDCG@10 0.2322, Recall@100 0.4930, p95 15.6 ms on
+57,638 documents). Encoding the full corpus at 2.7 documents/s takes about six
+hours on this CPU, so the dense and hybrid FiQA rows are missing and labelled
+as missing in the README.
 
 ## 4. Analysis
 
@@ -80,13 +104,24 @@ fusion mostly rescues documents that one retriever buried at rank 40–90, which
 moves recall and MRR but barely touches the top-10 ordering. Choosing `k` matters
 less than searching each side deeper than k before fusing.
 
-### 4.3 Reranking is the biggest single step, and the most expensive
+### 4.3 Reranking lost on SciFact, and that is the interesting result
 
-A cross-encoder sees query and passage together, so it resolves exactly the cases
-where a bi-encoder's single vector is too coarse: negation, numbers, entity
-confusion. It is also the only stage whose cost grows with the depth you rerank
-and that cannot be precomputed. Depth 50 is the useful point in the sweep;
-reranking 100 candidates adds latency without adding nDCG on SciFact.
+A cross-encoder sees query and passage together, so it should resolve cases a
+bi-encoder misses. On SciFact it did the opposite: hybrid + rerank scored 0.6954
+nDCG@10 against 0.7009 for hybrid alone and 0.7127 for dense alone, at 11.4 s per
+query instead of 30 ms. Recall@100 fell too (0.9463 vs 0.9617).
+
+The likely cause is domain mismatch. `ms-marco-MiniLM-L-6-v2` is trained on web
+search snippets: question-shaped queries over prose passages. SciFact queries are
+scientific claims and the passages are dense abstracts full of hedged, negative
+and statistical phrasing. The reranker demotes abstracts that refute a claim,
+which the qrels count as relevant, and the nDCG drops.
+
+This is exactly the kind of stage that gets added by default in RAG pipelines and
+never measured. Here the measurement says: on this corpus, a reranker at depth 50
+is a 380x latency cost for a 0.8-point nDCG loss. It stays in the API as an
+optional mode, and it earned its place only on the product catalogue, where it
+was the best configuration.
 
 ### 4.4 HNSW: the recall/QPS frontier
 
@@ -94,37 +129,52 @@ The sweep fixes `M=32`, `efConstruction=200` and varies `efSearch` from 10 to 32
 on the same SciFact embeddings, with exact flat search as ground truth. Two
 things are visible in `results/recall_qps.png`:
 
-1. hnswlib, FAISS and our core all reach high recall@10 by `efSearch=80`; the
-   differences between them are in QPS, not in the ceiling.
-2. Our pure-Python HNSW is one to two orders of magnitude slower per query. Every
-   distance is a numpy call plus Python interpreter overhead, so `efSearch`
-   multiplies a large constant. The graph quality is comparable (the recall
-   plateau is the same), the constant is not. This is why the C++ core exists.
+| Backend | ef=10 | ef=40 | ef=80 | ef=160 |
+|---|---|---|---|---|
+| own HNSW (Python) | 0.9667 / 295 qps | 0.9983 / 132 | 1.0000 / 84 | 1.0000 / 56 |
+| hnswlib | 0.9200 / 5086 qps | 0.9850 / 2475 | 0.9967 / 1616 | 1.0000 / 1002 |
+| FAISS HNSW | 0.9117 / 4128 qps | 0.9883 / 2354 | 0.9983 / 1745 | 1.0000 / 945 |
+
+1. hnswlib, FAISS and our core all reach recall@10 of 1.0 by `efSearch=160`; the
+   differences between them are in QPS, not in the ceiling. hnswlib is already at
+   0.9967 by `ef=80`.
+2. Our pure-Python HNSW is 15 to 20 times slower per query. Every distance is a
+   numpy call plus Python interpreter overhead, so `efSearch` multiplies a large
+   constant. The graph quality is comparable — better at small `ef`, because the
+   Python core keeps a wider candidate set per step — the constant is not. This
+   is why the C++ core exists.
 
 `efSearch` saturates as the theory predicts: beyond roughly the size of the local
 neighbourhood, extra candidates cost time and return nothing.
 
 ### 4.5 GraphRAG helps on multi-hop questions and gets in the way elsewhere
 
-On single-hop SciFact queries the graph adds noise. The seed passages already
-contain the answer; PageRank over their neighbourhood mostly re-weights them
-against each other, and a weak bridge can push a marginally relevant passage up.
-The measured effect on SciFact is close to zero, and the honest reading is that
-graph traversal is not free quality.
+On single-hop SciFact queries the graph adds a little over hybrid: 0.7030 against
+0.7009 nDCG@10, and Recall@100 0.9683 against 0.9617, for 407 ms instead of
+30 ms per query. The gain is real but small, and every gain over hybrid is a gain
+the dense retriever already had: graph mode never beats dense on nDCG
+(0.7127). PageRank over the seed neighbourhood spends its effect re-ranking
+passages that were already found, not finding new ones.
 
-On the HotpotQA subset the picture changes: questions are written to need two
-passages, the gold supporting paragraphs often share only an entity, and a
-retriever scored on query terms alone cannot bridge them. Supporting-fact recall
-is where the graph earns its cost. When the corpus is a set of paragraphs rather
-than documents, the entity graph is small enough to build in seconds, which makes
-the mode practical.
+On the HotpotQA subset the interesting step is BM25 to hybrid, not hybrid to
+graph. BM25 finds 55.0 % of the gold supporting paragraphs in its top 2, hybrid
+finds 62.6 %, and graph mode finds the same 62.6 %. At k=10 all three differ
+little (0.854, 0.932, 0.932). Where the graph does show up is Recall@100: 0.9960
+against 0.9880 for hybrid, i.e. it pulls the last few gold paragraphs into the
+candidate list. That helps a downstream reader, not the top-10 user.
+
+The plain reading: on 2,477 paragraphs with two gold passages per question, a
+hybrid retriever already bridges the hop most of the time. Graph traversal is
+worth its 12 s build and 15 ms query overhead when the answer must be assembled
+from facts that share only an entity across a much larger corpus; this subset is
+too small to show that.
 
 ## 5. Failure cases
 
-* **Entity extraction quality decides everything.** The fallback extractor
-  (capitalised phrases + content-word bigrams) produces messy, overlapping
-  entities. It keeps the pipeline working without the spaCy model, but the graph
-  it builds is coarser than one built from named entities.
+* **Entity extraction quality decides everything.** This run used spaCy with the
+  blank English pipeline (`spacy.blank("en")`, no `en_core_web_sm` installed)
+  plus noun chunks, so entities are capitalised spans and noun phrases rather
+  than typed named entities. Every graph number above is from that extractor.
 * **Community summaries are extractive by default.** Without a local generator,
   a "summary" is the leading sentences of the community's top passages. It is
   honest, deterministic and free, but it is not the prose summary the GraphRAG
@@ -156,9 +206,14 @@ the mode practical.
 ## 7. What this cost
 
 Numbers in the tables come from a single CPU run on the i7-13500HX. The encoder
-processed SciFact at roughly 3 documents per second under load; FiQA took
-proportionally longer. The index builds, the graph build and every retrieval pass
-are timed and recorded per record, so the cost of the next run is predictable.
+processed SciFact at roughly 3 documents per second under load, and the full
+SciFact rerank at depth 50 took 38 minutes for 300 queries. FiQA is 11 times
+larger: at 2.7 documents/s the corpus encode alone is about six hours, so that
+run was stopped and its dense rows are marked as not run rather than estimated.
+
+The C++ HNSW core is written but not compiled: this machine has no MSVC toolchain
+and installing it was stopped for bandwidth. The Python core is the backend that
+produced every HNSW number above.
 
 ## 8. Where it goes next
 
