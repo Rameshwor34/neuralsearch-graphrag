@@ -1,0 +1,59 @@
+# Development roadmap
+
+What is left, in the order I would do it, with the reason and the measurement
+that would settle each item. Done items are in `docs/PROGRESS.md`.
+
+## 1. Parallel C++ HNSW build — measured gap
+
+`own-hnsw-cpp` builds SciFact in 2.6 s (single-threaded inserts) against 0.7 s for
+hnswlib, while search is already faster than hnswlib at every `ef`. Inserts are
+the only remaining loss. Work: reserve the vectors and link arrays up front, then
+parallelise insert batches with per-node locks. Success: build time within 2x of
+hnswlib at unchanged recall, verified by `python scripts/run_sweep.py`.
+
+## 2. Answer faithfulness — blocked on data
+
+Citation precision is measured (0.625 on SciFact). Faithfulness is not, because
+there is no reference answer text. Work: add a small question/answer set with
+citations (or a model-judged protocol with a fixed judge), then report answer
+accuracy next to citation precision. Do not claim improvement before this exists.
+
+## 3. FiQA dense and hybrid — blocked on hardware
+
+57,638 documents at ~2.7 docs/s on this CPU is about six hours. Work: encode once
+on a GPU, cache the `.npy`, then run the same script. The FiQA BM25 row is already
+measured; the table shows the gap instead of an estimate.
+
+## 4. Graph on FiQA — blocked on the extractor
+
+The blank spaCy pipeline produces noun-phrase entities; a 57k-passage graph with
+them is noisy and slow. Work: install `en_core_web_sm`, add an extractor
+preference to `BenchmarkRunner.graph`, and compare entity counts and graph
+retrieval on SciFact before spending hours on FiQA.
+
+## 5. Query-type routing
+
+The graph helps multi-hop questions and costs 9x latency on single-hop ones.
+Work: a small classifier over query features (question words, entity count,
+retrieval margin) that picks hybrid or graph; evaluate with the two existing sets
+as proxy labels. Success: no nDCG loss on either set at lower mean latency.
+
+## 6. Learned sparse retrieval (SPLADE-style) as a fourth fusion member
+
+Cheap to try on top of the existing RRF module: one more ranking, one more weight.
+Success: nDCG@10 on SciFact above the best current mode (0.7127) at acceptable
+latency, or a documented negative result.
+
+## 7. Incremental ingestion
+
+The graph and the vectors are rebuilt from scratch today. Work: content hashing
+per document, append-only updates to BM25 postings, vector store and graph, with a
+deletion path. Success: ingesting 1 new document changes fewer than 1 % of index
+entries and returns the same ranking as a full rebuild on a fixed query set.
+
+## Housekeeping
+
+* `integrations/shopassist/` keeps its own evaluation; keep it in sync when the
+  answer layer changes, and re-run it before quoting the Chroma comparison.
+* Re-run `benchmarks/report.py` after every benchmark run so `TABLES.md` matches
+  the JSON files.
