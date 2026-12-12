@@ -16,6 +16,7 @@ Updated: 2026-12-12 (C++ core compiled and measured, cited-answer layer, UI)
 | M4 | GraphRAG: entities, communities, multi-hop retrieval | Done | SciFact: +0.002 nDCG, +0.007 R@100 over hybrid. HotpotQA: ties hybrid on supporting-fact recall, wins R@100 |
 | M5 | FastAPI service, demo UI, write-up | Done | Write-up: `docs/WRITEUP.md` |
 | M6 | Cited answer layer (`/answer`, `/communities`) | Done | Extractive default, optional Ollama with marker validation, coverage and refusal; tested in `tests/test_rag.py` |
+| M7 | Answer-level evaluation | Done | SciFact, 300 queries, hybrid: 12 % refused, mean citation precision 0.495, relevant doc in evidence for 73 % of queries. Faithfulness not measured and not claimed |
 
 ## Measured (all numbers from `results/*.json`)
 
@@ -39,6 +40,10 @@ HotpotQA subset (2,477 passages, 250 questions), supporting-fact recall:
 | bm25 | 0.550 | 0.854 | 0.9680 |
 | hybrid-rrf | 0.626 | 0.932 | 0.9880 |
 | graph-hybrid-ppr | 0.626 | 0.934 | 0.9960 |
+
+Answer layer, SciFact, 300 queries, hybrid mode (`results/scifact/answer_eval.json`):
+264 answered, 36 refused, mean citation precision 0.4949, relevant document in the
+evidence for 73.0 % of queries, mean coverage 0.6975, p50 112 ms, p95 156 ms.
 
 ShopAssist catalogue (240 products, 240 queries): Chroma default equivalent
 0.3743 nDCG@10 at 389 ms p95; best replacement 0.4061 at 2367 ms p95; BM25 alone
