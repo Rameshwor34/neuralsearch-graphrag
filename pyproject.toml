@@ -38,6 +38,9 @@ dev = [
     "pandas>=2.2",
     "beir>=2.0; platform_system != 'Windows'",
 ]
+# Browser smoke tests for the demo UI (tests/test_ui_smoke.py). Needs a Chromium
+# download once: python -m playwright install chromium
+ui = ["playwright>=1.44"]
 
 [project.scripts]
 neuralsearch-bench = "neuralsearch.eval.cli:main"
