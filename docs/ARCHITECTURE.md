@@ -1,0 +1,84 @@
+# Architecture
+
+What the code does, module by module, and how the pieces connect. Numbers live in
+the README and `docs/WRITEUP.md`; this file is about structure.
+
+## Layers
+
+```
+data/ ──► lexical/ ─┐
+    └──► dense/  ───┼──► hybrid/ ──► rerank/ ──► rag/ ──► api/
+    └──► graph/  ───┘        │                     ▲
+                             └─────────────────────┘  (graph mode feeds rag)
+eval/  and  bench/  measure all of the above; benchmarks/ holds the entry points.
+```
+
+Each retriever implements one protocol (`neuralsearch.retrieval.Retriever`):
+
+```python
+class Retriever(Protocol):
+    name: str
+    def search(self, query: str, k: int = 100) -> list[tuple[str, float]]: ...
+    def stats(self) -> dict[str, Any]: ...
+```
+
+That is the whole coupling contract. The benchmark, the API, the answerer and the
+tests all speak it, so a new mode is a new class, not a new code path.
+
+## Modules
+
+| Module | Responsibility |
+|---|---|
+| `config.py` | project paths, seeding, git SHA, hardware info, JSON writing |
+| `data/beir.py` | BEIR download (curl), checksum, cache, corpus/query/qrels parsing |
+| `lexical/bm25.py` | own inverted index, Lucene idf, numpy postings |
+| `lexical/retriever.py` | BM25 behind the `Retriever` protocol |
+| `dense/encoder.py` | sentence-transformers encoder, query prefix, fp16 when on GPU, vector cache |
+| `dense/backends.py` | flat (numpy), FAISS flat/HNSW, hnswlib, own HNSW, one registry |
+| `dense/retriever.py` | encoder + index, query cache, per-query latency |
+| `hnsw/python_hnsw.py` | pure-Python HNSW: level sampling, heuristic selection, search |
+| `hnsw/selector.py` | picks the C++ extension when importable, else Python |
+| `hybrid/rrf.py` | reciprocal rank fusion and weighted score fusion |
+| `hybrid/retriever.py` | runs both sides to a depth, fuses, truncates |
+| `rerank/cross_encoder.py` | MiniLM cross-encoder wrapper, batched, device aware |
+| `rerank/retriever.py` | reranks the top `depth` of a base ranking |
+| `graph/entities.py` | spaCy NER / noun chunks / capitalised phrases, noise filter |
+| `graph/build.py` | entity-passage bipartite graph, TF-IDF edge weights, pickle cache |
+| `graph/communities.py` | Louvain on the entity projection, extractive or Ollama summaries |
+| `graph/retriever.py` | seeds → k-hop neighbourhood → personalised PageRank → RRF |
+| `rag/answer.py` | numbered evidence, dedupe, extractive answer, optional LLM, citations |
+| `eval/metrics.py` | nDCG@10, Recall@100, MRR, P@10, latency percentiles |
+| `retrieval.py` | the protocol, the evaluation harness, result records |
+| `bench/pipeline.py` | one runner per dataset: builds every retriever, saves records |
+| `api/service.py` | search, compare, explain, answer, communities, counters |
+| `api/main.py` | FastAPI routes, validation, static UI |
+| `api/bootstrap.py` | builds the service from cached data at first request |
+
+## Data flow for one query
+
+1. `POST /answer` validates the body (pydantic).
+2. `SearchService.answer` selects the retriever for the mode.
+3. The retriever returns `(doc_id, score)` pairs; dense modes encode the query
+   first, which dominates latency on CPU.
+4. `build_evidence` numbers the passages, drops near-duplicates and applies a
+   character budget.
+5. `evidence_coverage` measures how much of the query the evidence covers; below
+   `min_coverage` the service refuses instead of answering.
+6. The extractive generator (or the optional Ollama client) writes the answer with
+   `[n]` markers that are validated against the supplied evidence.
+7. The service records counters and returns JSON: answer, citations, evidence,
+   coverage, latency, notes.
+
+## Provenance and reproducibility
+
+Every record in `results/` is written by `RunOutcome.record` and carries: config
+name, dataset, split, top_k, metrics, latency stats, index stats, git SHA,
+dirty flag, seed, UTC timestamp and hardware. `benchmarks/report.py` reads only
+those files, so a table cannot drift from the measurement that produced it.
+
+## Deliberate limits
+
+* No GPU path is measured here; the code is device-agnostic and fp16-ready.
+* FiQA dense is not run (CPU throughput), and the gap is labelled, not filled.
+* The graph extractor runs on `spacy.blank`, so "entities" are noun-phrase-like.
+* Answer quality is not benchmarked; only citation validity and refusal are tested.

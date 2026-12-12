@@ -1,0 +1,47 @@
+# Testing
+
+## Commands
+
+```bash
+# full suite (uses .venv on Windows; .venv/bin/python elsewhere)
+.venv/Scripts/python.exe -m pytest
+
+# one module
+.venv/Scripts/python.exe -m pytest tests/test_rag.py -q
+
+# lint and types
+.venv/Scripts/python.exe -m ruff check src tests scripts benchmarks integrations
+.venv/Scripts/python.exe -m mypy src/neuralsearch
+```
+
+The CI workflow (`.github/workflows/ci.yml`) runs ruff, mypy and pytest on
+Python 3.10 and 3.12 for every push to `main`.
+
+## What is covered
+
+| File | Covers |
+|---|---|
+| `test_bm25.py` | term scoring, idf form, parity with `rank_bm25`, edge cases |
+| `test_backends.py` | index registry, parity between flat/FAISS/hnswlib/own HNSW |
+| `test_hnsw.py` | recall vs brute force, level law, graph invariants, C++/Python parity, raw-input normalisation |
+| `test_rrf.py` | fusion maths, weights, depth, ties |
+| `test_metrics.py` | nDCG, Recall, MRR, P@10, latency percentiles |
+| `test_data.py` | BEIR parsing, qrels with spaces in ids, cache reuse |
+| `test_graph.py` | extraction and noise filter, bipartite build, community partition, PageRank retrieval, bridging path |
+| `test_rag.py` | evidence numbering, dedupe, char budget, coverage/refusal, citation validation, LLM fallback |
+| `test_api.py` | `/search`, `/compare`, `/explain`, `/answer`, `/communities`, `/metrics`, validation errors |
+| `test_report.py` | result records and table generation |
+
+Tests that need the C++ extension skip when it is absent
+(`@pytest.mark.skipif("cpp" not in available_backends())`), so a machine without a
+compiler still runs a green suite. No test needs the network, a GPU or a model
+download: the encoders and rerankers are replaced by stubs in the API tests and
+not imported at all in the graph and RAG tests.
+
+## Tests that are not here
+
+* No answer-quality evaluation: there is no labelled question/answer set in the
+  repo, so faithfulness is not asserted.
+* No load or concurrency test beyond `SearchService`'s lock-protected counters.
+* No full-corpus benchmark in CI: it takes hours on CPU. Benchmarks are run
+  manually and their JSON records are committed instead.
