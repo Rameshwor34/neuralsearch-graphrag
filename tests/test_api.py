@@ -95,3 +95,22 @@ def test_index_page_served(client):
     response = client.get("/")
     assert response.status_code == 200
     assert "NeuralSearch" in response.text
+
+
+def test_answer_endpoint_returns_citations(client):
+    response = client.post("/answer", json={"query": "aspirin heart attack", "mode": "bm25"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["method"] == "extractive"
+    assert body["evidence"][0]["doc_id"] == "d1"
+    assert body["cited"] == [1]
+    assert body["insufficient_evidence"] is False
+
+
+def test_answer_endpoint_unknown_mode_is_400(client):
+    response = client.post("/answer", json={"query": "aspirin", "mode": "nope"})
+    assert response.status_code == 400
+
+
+def test_communities_without_graph_is_503(client):
+    assert client.get("/communities").status_code == 503
