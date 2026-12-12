@@ -157,14 +157,31 @@ function setStatus(msg, isError = false) {
   statusEl.classList.toggle('error', isError);
 }
 
+function errorMessage(raw, fallback) {
+  // FastAPI validation errors arrive as JSON; show the sentence, not the blob.
+  try {
+    const body = JSON.parse(raw);
+    if (Array.isArray(body.detail)) {
+      return body.detail.map(d => {
+        const field = (d.loc || []).slice(1).join('.');
+        return field ? `${field}: ${d.msg || d}` : String(d.msg || d);
+      }).join('; ');
+    }
+    if (typeof body.detail === 'string') return body.detail;
+  } catch { /* not JSON: fall through to the raw text */ }
+  const text = String(raw || '').trim();
+  return text ? text.slice(0, 300) : (fallback || 'request failed');
+}
+
 async function postJson(url, body) {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error((await res.text()) || res.statusText);
-  return res.json();
+  const raw = await res.text();
+  if (!res.ok) throw new Error(errorMessage(raw, res.statusText));
+  return JSON.parse(raw);
 }
 
 async function checkHealth() {
@@ -196,8 +213,13 @@ async function run(query, k, mode) {
     renderCompare(compare, query);
     const first = Object.values(compare.modes)[0];
     if (first?.results?.length) loadExplain(query, first.results[0].doc_id);
+    checkHealth();
   } catch (err) {
+    // A failed query must not leave the previous answer on screen.
     setStatus('Error: ' + err.message, true);
+    $('answer-section').classList.add('hidden');
+    $('grid').innerHTML = '<p class="muted">No results.</p>';
+    $('explain-section').classList.add('hidden');
   } finally {
     $('go').disabled = false;
   }
