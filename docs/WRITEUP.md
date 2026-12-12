@@ -205,13 +205,14 @@ passage somewhere in the evidence. Answer latency is 121 ms at p50, almost all o
 it query encoding.
 
 The first version of the writer spread its sentences over the top three passages
-by query-term overlap and scored 0.495. A paired re-run of the two rules on the
-same 300 queries gave 0.465 for the spread rule and 0.587 for staying inside the
-passage the retriever ranked first, so the writer now does that and the official
-run reports 0.625 (it counts only answers, while the paired run counted every
-query). The lesson is the same one the reranker taught: a heuristic that looks
-like it improves the text can overrule a ranking that already contains the
-answer.
+by query-term overlap and scored 0.495 on the same 264 answers. A paired
+bootstrap on the same 300 queries puts the top-passage rule 0.114 ahead of it
+(95 % CI 0.082 to 0.148; 83 queries improve, 21 get worse), so the writer now
+stays inside the passage the retriever ranked first. An earlier version of this
+text quoted 0.587 against 0.465 from a paired run whose definition was not kept;
+that pair does not reproduce, and `docs/EVALUATION.md` lists the values that do.
+The lesson is the same one the reranker taught: a heuristic that looks like it
+improves the text can overrule a ranking that already contains the answer.
 
 What is *not* measured: faithfulness. There is no reference answer text, so no
 claim is made that the prose is correct, only that its citations are checkable

@@ -224,16 +224,25 @@ the documents the judges marked relevant?**
 
 Reading: 73 % of queries put at least one judged-relevant passage into the
 numbered evidence, so the rest is a retrieval gap, not a writing gap. Of the
-answers, 62.5 % of cited passages are judged relevant. The earlier version of
-the writer spread its sentences over the top three passages by query-term
-overlap and scored 0.495; staying inside the passage the retriever ranked first
-is worth +13 points, because a lower-ranked passage that happens to share more
-words is usually not the document the judges marked. Faithfulness of the prose is
-**not** measured: there is no reference answer set, and the script says so in
-every record it writes (`results/scifact/answer_eval.json`).
+answers, 62.5 % of cited passages are judged relevant, with a 95 % bootstrap
+interval of 0.566–0.684 at n = 300; counted over all 300 questions with a refusal
+as zero, the figure is 0.550. The earlier version of the writer spread its
+sentences over the top three passages by query-term overlap and scored 0.495; a
+paired bootstrap on the same questions puts the gain from staying inside the
+passage the retriever ranked first at +0.114 (95 % CI +0.082 to +0.148, 83 wins,
+21 losses). A lower-ranked passage that happens to share more words is usually
+not the document the judges marked.
+
+Refusals are not evenly caused: 17 of the 36 had a judged-relevant passage in the
+evidence and were rejected by the coverage check alone, 11 lost it in the
+evidence window, 8 never retrieved one. Definitions, the dev/test split and the
+word-form limitation ("reduces" does not match "reduce") are in
+`docs/EVALUATION.md`. Faithfulness of the prose is **not** measured: there is no
+reference answer set, and the scripts say so in every record they write.
 
 ```bash
 python benchmarks/evaluate_answers.py --dataset scifact --queries 300 --mode hybrid
+python benchmarks/analyse_answers.py --dataset scifact --queries 300 --mode hybrid
 ```
 
 ### Recall vs QPS

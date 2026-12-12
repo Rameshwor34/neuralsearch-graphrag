@@ -44,8 +44,9 @@ HotpotQA subset (2,477 passages, 250 questions), supporting-fact recall:
 Answer layer, SciFact, 300 queries, hybrid mode (`results/scifact/answer_eval.json`):
 264 answered, 36 refused, mean citation precision 0.625, relevant document in the
 evidence for 73.0 % of queries, mean coverage 0.6975, p50 121 ms, p95 163 ms.
-A paired rule comparison on the same queries gave 0.465 for the old spread
-selection and 0.587 for the top-passage rule that is now the default.
+A paired bootstrap on the same queries gives +0.114 citation precision for the
+top-passage rule over the old spread selection (95 % CI +0.082 to +0.148, 83 wins,
+21 losses). Dev/test split and refusal causes: `docs/EVALUATION.md`.
 
 ShopAssist catalogue (240 products, 240 queries): Chroma default equivalent
 0.3743 nDCG@10 at 389 ms p95; best replacement 0.4061 at 2367 ms p95; BM25 alone

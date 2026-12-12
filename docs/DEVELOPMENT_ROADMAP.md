@@ -13,10 +13,22 @@ hnswlib at unchanged recall, verified by `python scripts/run_sweep.py`.
 
 ## 2. Answer faithfulness — blocked on data
 
-Citation precision is measured (0.625 on SciFact). Faithfulness is not, because
-there is no reference answer text. Work: add a small question/answer set with
-citations (or a model-judged protocol with a fixed judge), then report answer
-accuracy next to citation precision. Do not claim improvement before this exists.
+Citation precision is measured (0.625 on SciFact, 95 % CI 0.566–0.684).
+Faithfulness is not, because there is no reference answer text. Work: add a small
+question/answer set with citations (or a model-judged protocol with a fixed
+judge), then report answer accuracy next to citation precision. Do not claim
+improvement before this exists. Definitions and the refusal analysis are in
+`docs/EVALUATION.md`.
+
+## 2b. Coverage word forms — measured, not fixed
+
+Coverage compares whole words, so "reduces" does not match "reduce". On SciFact
+this rejects 17 of 36 refusals that a six-character prefix match would keep
+(`docs/EVALUATION.md` section 8). The writer and the 0.5 threshold stay frozen
+for now. Work: light stemming in `content_terms`, then re-run
+`benchmarks/analyse_answers.py` on a query split that was not used to pick the
+change. Success: fewer refusals without a fall in citation precision on unseen
+queries. Do not ship it on the basis of the prefix upper bound.
 
 ## 3. FiQA dense and hybrid — blocked on hardware
 
