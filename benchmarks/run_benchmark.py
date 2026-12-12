@@ -42,13 +42,28 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
     runner.run(bm25, "bm25")
 
     if "dense" in args.modes:
-        runner.run(runner.dense("flat"), f"dense-{runner.encoder().name}-flat")
+        encoder_name = runner.encoder().name
+        runner.run(runner.dense("flat"), f"dense-{encoder_name}-flat")
         if not args.skip_ann:
-            for kind in ("hnswlib", "own-hnsw"):
+            # One record per core, with the compiler named in the label so the
+            # table never mixes the Python and C++ HNSW numbers.
+            ann_variants: list[tuple[str, str, dict]] = [
+                ("hnswlib", "hnswlib", {}),
+                ("own-hnsw", "own-hnsw-python", {"compiler": "python"}),
+            ]
+            try:
+                from neuralsearch.hnsw.selector import available_backends
+
+                if "cpp" in available_backends():
+                    ann_variants.insert(1, ("own-hnsw", "own-hnsw-cpp", {"compiler": "cpp"}))
+            except ImportError:  # pragma: no cover - numpy only fallback
+                pass
+            for kind, suffix, extra in ann_variants:
+                label = f"dense-{encoder_name}-{suffix}"
                 try:
-                    runner.run(runner.dense(kind), f"dense-{runner.encoder().name}-{kind}")
+                    runner.run(runner.dense(kind, label=label, **extra), label)
                 except ImportError as exc:
-                    print(f"  skipping {kind}: {exc}")
+                    print(f"  skipping {label}: {exc}")
 
     if "hybrid" in args.modes:
         hybrid = runner.hybrid()
