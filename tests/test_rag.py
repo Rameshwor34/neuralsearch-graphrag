@@ -63,6 +63,30 @@ def test_extractive_answer_cites_markers():
     assert "aspirin" in answer.lower()
 
 
+def test_extractive_answer_stays_in_the_top_passage():
+    # Passage 2 matches the query words better, but the retriever ranked passage
+    # 1 first and the writer must not second-guess the ranking.
+    texts = {
+        "a": "Aspirin is a common drug used for pain relief in adults.",
+        "b": "Aspirin reduces the risk of heart attack and stroke.",
+    }
+    evidence = build_evidence([("a", 9.0), ("b", 1.0)], texts)
+    answer = extractive_answer("does aspirin reduce heart attack risk", evidence)
+    assert "[1]" in answer
+    assert "[2]" not in answer
+
+
+def test_extractive_answer_falls_back_when_top_passage_has_no_match():
+    texts = {
+        "a": "Completely unrelated text about weather.",
+        "b": "Aspirin reduces the risk of heart attack.",
+    }
+    evidence = build_evidence([("a", 9.0), ("b", 1.0)], texts)
+    answer = extractive_answer("aspirin heart attack", evidence)
+    assert answer.startswith("Aspirin")
+    assert "[2]" in answer
+
+
 def test_coverage_is_fraction_of_query_terms():
     evidence = build_evidence([("d3", 1.0)], TEXTS)
     coverage = evidence_coverage("statins cholesterol", evidence)
