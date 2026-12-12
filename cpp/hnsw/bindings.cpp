@@ -57,5 +57,5 @@ PYBIND11_MODULE(_hnsw_cpp, m) {
         .def("stats", &stats_py)
         .def_property("ef_search", &HNSW::ef_search, &HNSW::set_ef_search)
         .def("__len__", &HNSW::size)
-        .def_readonly("kind", std::string("cpp"));
+        .def_property_readonly("kind", [](const HNSW&) { return std::string("cpp"); });
 }

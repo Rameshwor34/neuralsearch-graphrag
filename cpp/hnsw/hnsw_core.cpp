@@ -148,7 +148,16 @@ void HNSW::add_batch(const float* rows, int n) {
 
 void HNSW::insert_normalised(const float* row) {
     const int node = static_cast<int>(levels_of_node_.size());
-    data_.insert(data_.end(), row, row + dim_);
+    // Normalise here as the Python core does: every distance is 1 - dot, which
+    // is only cosine when both sides are unit length. Callers may pass raw rows.
+    const size_t offset = data_.size();
+    data_.resize(offset + static_cast<size_t>(dim_));
+    float norm = 0.0f;
+    for (int i = 0; i < dim_; ++i) norm += row[i] * row[i];
+    norm = std::sqrt(norm);
+    const float scale = norm > 0.0f ? 1.0f / norm : 1.0f;
+    float* target = data_.data() + offset;
+    for (int i = 0; i < dim_; ++i) target[i] = row[i] * scale;
     const int level = random_level();
     levels_of_node_.push_back(level);
     while (static_cast<int>(links_.size()) <= level) links_.emplace_back();
@@ -200,13 +209,21 @@ SearchResult HNSW::search(const float* query, int k, int ef) const {
     if (entry_ < 0 || k <= 0) return out;
     const int ef_eff = std::max(ef <= 0 ? ef_search_ : ef, k);
 
+    std::vector<float> unit(static_cast<size_t>(dim_));
+    float norm = 0.0f;
+    for (int i = 0; i < dim_; ++i) norm += query[i] * query[i];
+    norm = std::sqrt(norm);
+    const float scale = norm > 0.0f ? 1.0f / norm : 1.0f;
+    for (int i = 0; i < dim_; ++i) unit[static_cast<size_t>(i)] = query[i] * scale;
+    const float* q = unit.data();
+
     int ep = entry_;
     for (int lc = max_level_; lc > 0; --lc) {
-        const auto nearest = search_layer(query, {ep}, 1, lc);
+        const auto nearest = search_layer(q, {ep}, 1, lc);
         if (!nearest.empty()) ep = nearest[0].second;
     }
 
-    auto results = search_layer(query, {ep}, ef_eff, 0);
+    auto results = search_layer(q, {ep}, ef_eff, 0);
     const int take = std::min(k, static_cast<int>(results.size()));
     out.ids.reserve(take);
     out.scores.reserve(take);

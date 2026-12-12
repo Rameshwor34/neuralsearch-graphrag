@@ -23,9 +23,18 @@ elseif(HAS_GCC_AVX2)
   target_compile_options(_hnsw_cpp PRIVATE -mavx2 -mfma -O3)
 endif()
 
-# Output lands next to the Python package.
+# Output lands next to the Python package. Multi-config generators (Visual
+# Studio, Xcode) append the configuration name, so each config gets the same
+# directory explicitly.
+set(_ns_out "${CMAKE_CURRENT_SOURCE_DIR}/../../src/neuralsearch")
 set_target_properties(_hnsw_cpp PROPERTIES
-  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../src/neuralsearch"
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../src/neuralsearch"
   PREFIX ""
+  LIBRARY_OUTPUT_DIRECTORY "${_ns_out}"
+  RUNTIME_OUTPUT_DIRECTORY "${_ns_out}"
+  LIBRARY_OUTPUT_DIRECTORY_RELEASE "${_ns_out}"
+  RUNTIME_OUTPUT_DIRECTORY_RELEASE "${_ns_out}"
+  LIBRARY_OUTPUT_DIRECTORY_DEBUG "${_ns_out}"
+  RUNTIME_OUTPUT_DIRECTORY_DEBUG "${_ns_out}"
+  LIBRARY_OUTPUT_DIRECTORY_RELWITHDEBINFO "${_ns_out}"
+  RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${_ns_out}"
 )
