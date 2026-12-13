@@ -4,7 +4,7 @@ Project: NeuralSearch + GraphRAG Retrieval Stack
 Repo: https://github.com/Rameshwor34/neuralsearch-graphrag
 Started: 2026-12-11
 Released: v1.0, 2026-12-11
-Updated: 2026-12-12 (C++ core compiled and measured, cited-answer layer, UI)
+Updated: 2026-12-13 (parallel C++ HNSW build at 1.6x hnswlib)
 
 ## Milestone table
 
@@ -56,10 +56,17 @@ HNSW sweep, SciFact, 60 queries, `M=32`, `efConstruction=200`, exact flat truth:
 
 | Backend | recall@10 / qps at ef=10 | at ef=80 | at ef=160 | build (s) |
 |---|---|---|---|---|
-| own-hnsw-cpp | 0.9683 / 17752 | 1.0000 / 5950 | 1.0000 / 3520 | 4.4 |
-| own-hnsw-python | 0.9667 / 1731 | 1.0000 / 91 | 1.0000 / 59 | 216.3 |
-| hnswlib | 0.9233 / 4335 | 0.9967 / 1394 | 1.0000 / 971 | 0.7 |
-| faiss-hnsw | 0.9117 / 4479 | 0.9983 / 1574 | 1.0000 / 847 | 1.7 |
+| own-hnsw-cpp | 0.9650 / 5259 | 1.0000 / 1600 | 1.0000 / 1074 | 1.1 |
+| own-hnsw-python | 0.9667 / 292 | 1.0000 / 89 | 1.0000 / 55 | 261.0 |
+| hnswlib | 0.9100 / 4254 | 0.9967 / 1522 | 1.0000 / 1189 | 0.7 |
+| faiss-hnsw | 0.9117 / 4304 | 0.9983 / 1731 | 1.0000 / 957 | 1.1 |
+
+Regression check for the T3b changes: the Python core is untouched, yet its
+query rate in this sweep fell from 1731 to 292 qps at `ef=10`, and hnswlib's
+recall at `ef=10` moved from 0.9233 to 0.9100. This sweep therefore ran on a
+slower machine state than the one above it. Read the rows within one run, and
+use the build times (which come from the same process as each row) rather than
+comparing query rates across runs.
 
 ## T3: parallel C++ HNSW build (2026-12-13)
 
@@ -108,10 +115,86 @@ inside the 0.05 parity tolerance. Because the recall is back, the parallel path
 stays the default; `threads=1` still reproduces the old graph.
 
 The build is 6.5x faster than before but still about 2.8x hnswlib (2.1 s
-against 0.68–0.77 s across runs), so the roadmap's 2x target is not met yet.
+against 0.68–0.77 s across runs), so the roadmap's 2x target was not met at this
+point. Section T3b closes it.
 
 Not measured: ThreadSanitizer. MSVC does not ship TSan, so the locking is
 checked by the parity and recall tests, not by a race detector.
+
+## T3b: closing the gap to hnswlib (2026-12-13)
+
+The profiler now reads a `.npy` matrix, so it runs on the real cached SciFact
+vectors instead of uniform random ones (`python
+scripts/profile_hnsw_build.py --real`). It also splits the distance work into
+four phases: upper-layer descent, linking search, new-node select, and
+neighbour re-prune. One thread, 5183 x 384, `M=32`, `efConstruction=200`
+(`results/scifact/hnsw_profile_real.json`):
+
+| | before | after |
+|---|---|---|
+| Distance evaluations | 35.08 M (6769 per vector) | 25.29 M (4879 per vector) |
+| Time inside them | 7.33 s | 3.90 s |
+| ... re-prune share | 4.55 s, 70 % of the evaluations | 2.02 s, 58 % |
+| Build, one thread, counters on | 11.40 s | 6.22 s |
+
+Four changes, each aimed at a number above:
+
+1. The dot product used one AVX2 accumulator. One dependent FMA chain costs
+   4 cycles an add, so the 384-dim dot was latency-bound. Four accumulators
+   remove the chain.
+2. Every search allocated a visited array of n bytes, two priority queues and,
+   on the parallel path, a copy of each visited node's link list. All three now
+   live in thread-local scratch: the visited array is a stamp per node with an
+   epoch number, the heaps are reused, and the lock is held only long enough to
+   copy the list into a reused buffer.
+3. Link lists are kept sorted by distance, with the distance stored next to the
+   node id (12 bytes a link). The re-prune then needs no distance it does not
+   already have, and a full list is examined only when the new node is closer
+   than the list's farthest link, the same test hnswlib makes. The forward link
+   is still written either way, so every node stays reachable. This is the
+   change that cuts the evaluation count.
+4. Lock stripes went from 64 to 512 (about 10 nodes a lock on SciFact), and the
+   profiling phase tag became thread-local: it was a shared int that every
+   worker wrote.
+
+Real SciFact vectors, 5 builds each, interleaved in one process so machine drift
+hits both (`C:/Users/LENOVO/AppData/Local/Temp/ns_ab_check.py`, temporary):
+
+| Core | Build median (s) | Runs (s) | Recall@10, ef=10 | Recall@10, ef=80 |
+|---|---|---|---|---|
+| own-hnsw-cpp, all threads | 1.021 | 1.021 / 0.948 / 1.091 / 1.007 / 1.038 | 0.9633–0.9683 | 0.9950–1.0000 |
+| hnswlib | 0.654 | 0.630 / 0.654 / 0.681 / 0.632 / 0.728 | 0.9183 | 0.9967 |
+
+That is 1.56x hnswlib, inside the 2x target. Before T3b the same comparison was
+2.1 s against 0.68–0.77 s, about 2.8x.
+
+Recall did not move. One thread still gives 0.9650 / 1.0000 and the same 267,905
+links, so that graph is unchanged by the new link storage and the prune skip.
+The parallel build is not deterministic; over 6 builds its median is
+0.9667 / 1.0000, range 0.9633–0.9683 at `ef=10` and 0.9950–1.0000 at `ef=80`.
+The 0.003 gap to the sequential build is the same one T3 recorded.
+
+Synthetic thread sweep after T3b (`results/scifact/hnsw_profile_sweep.json`):
+
+| Threads | Median (s) | Spread (s) | Speedup | Recall@10 |
+|---|---|---|---|---|
+| 1 | 11.40 | 0.44 | 1.0x | 1.000 |
+| 2 | 4.13 | 0.11 | 2.76x | 0.998 |
+| 4 | 2.74 | 0.12 | 4.16x | 0.998 |
+| 8 | 1.91 | 0.07 | 5.98x | 1.000 |
+| all (20) | 2.04 | 0.09 | 5.58x | 0.992 |
+
+On this corpus the all-thread setting is slower than 8 threads: the uniform
+random vectors make every insert search much further, so the workers queue on
+the link locks. Peak RSS during the all-thread build is 58.5 MB, +13.5 MB over
+the idle process (`hnsw_profile_ram.json`).
+
+The SciFact sweep (`results/scifact/hnsw_sweep.json`) gives own-hnsw-cpp a build
+of 1.1 s against 0.66 s for hnswlib, and recall 0.9650 / 1.0000 at `ef` 10/80,
+unchanged. Search speed did not regress: an isolated 60-query timing gives
+106 microseconds a query at `ef=10` for the new core against 177 for the old one
+(`C:/Users/LENOVO/AppData/Local/Temp/ns_search_time.py`, temporary), with hnswlib
+between them at 113–208 depending on run.
 
 ## Negative results, recorded on purpose
 

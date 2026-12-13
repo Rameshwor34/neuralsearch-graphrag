@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <functional>
 
 #if defined(_MSC_VER)
 #include <intrin.h>
@@ -29,19 +30,38 @@ inline unsigned long long ns_rdtsc() {
 #endif
 }
 
-// Dot product over a fixed dim, AVX2 when the compiler targets it.
+inline void prefetch_vector(const float* p) {
+#if defined(__AVX2__)
+    _mm_prefetch(reinterpret_cast<const char*>(p), _MM_HINT_T0);
+#else
+    (void)p;
+#endif
+}
+
+// Dot product over a fixed dim, AVX2 when the compiler targets it. Four
+// accumulators: one dependent FMA chain costs 4 cycles per add, so a single
+// accumulator left the 384-dim dot latency-bound at about 190 cycles instead of
+// the ~50 the loads allow.
 inline float dot_product(const float* a, const float* b, int dim) {
 #if defined(__AVX2__)
-    __m256 acc = _mm256_setzero_ps();
+    __m256 acc0 = _mm256_setzero_ps();
+    __m256 acc1 = _mm256_setzero_ps();
+    __m256 acc2 = _mm256_setzero_ps();
+    __m256 acc3 = _mm256_setzero_ps();
     int i = 0;
-    for (; i + 8 <= dim; i += 8) {
-        const __m256 va = _mm256_loadu_ps(a + i);
-        const __m256 vb = _mm256_loadu_ps(b + i);
-        acc = _mm256_fmadd_ps(va, vb, acc);
+    for (; i + 32 <= dim; i += 32) {
+        acc0 = _mm256_fmadd_ps(_mm256_loadu_ps(a + i), _mm256_loadu_ps(b + i), acc0);
+        acc1 = _mm256_fmadd_ps(_mm256_loadu_ps(a + i + 8), _mm256_loadu_ps(b + i + 8), acc1);
+        acc2 = _mm256_fmadd_ps(_mm256_loadu_ps(a + i + 16), _mm256_loadu_ps(b + i + 16), acc2);
+        acc3 = _mm256_fmadd_ps(_mm256_loadu_ps(a + i + 24), _mm256_loadu_ps(b + i + 24), acc3);
     }
+    for (; i + 8 <= dim; i += 8) {
+        acc0 = _mm256_fmadd_ps(_mm256_loadu_ps(a + i), _mm256_loadu_ps(b + i), acc0);
+    }
+    acc0 = _mm256_add_ps(_mm256_add_ps(acc0, acc1), _mm256_add_ps(acc2, acc3));
     alignas(32) float tmp[8];
-    _mm256_store_ps(tmp, acc);
-    float sum = tmp[0] + tmp[1] + tmp[2] + tmp[3] + tmp[4] + tmp[5] + tmp[6] + tmp[7];
+    _mm256_store_ps(tmp, acc0);
+    float sum = ((tmp[0] + tmp[1]) + (tmp[2] + tmp[3])) + ((tmp[4] + tmp[5]) + (tmp[6] + tmp[7]));
     for (; i < dim; ++i) sum += a[i] * b[i];
     return sum;
 #else
@@ -49,6 +69,60 @@ inline float dot_product(const float* a, const float* b, int dim) {
     for (int i = 0; i < dim; ++i) sum += a[i] * b[i];
     return sum;
 #endif
+}
+
+using Item = Link;  // (distance, node)
+
+// Keep a link list sorted by distance so the farthest link is the last one.
+inline void insert_sorted(std::vector<Item>& links, const Item& value) {
+    const auto pos = std::upper_bound(links.begin(), links.end(), value,
+                                      [](const Item& a, const Item& b) {
+                                          return a.first < b.first;
+                                      });
+    links.insert(pos, value);
+}
+
+// Per-thread scratch for one search: a visited marker stamped with an epoch
+// (no per-call clearing of an n-byte array), the two heaps and one neighbour
+// buffer. The previous code allocated all three on every call, and the locked
+// path allocated a neighbour copy per visited node.
+struct Scratch {
+    std::vector<std::uint32_t> marks;
+    std::uint32_t epoch = 0;
+    std::vector<Item> candidates;  // min-heap on distance
+    std::vector<Item> results;     // max-heap on distance
+    std::vector<Item> neighbours;  // copy used while other threads insert
+};
+
+Scratch& scratch() {
+    thread_local Scratch local;
+    return local;
+}
+
+// Phase tag for the profiling counters: per thread, so a parallel build does
+// not write a shared int from several workers.
+thread_local int g_phase = 0;
+
+inline void push_min(std::vector<Item>& heap, Item value) {
+    heap.push_back(value);
+    std::push_heap(heap.begin(), heap.end(), std::greater<Item>());
+}
+
+inline Item pop_min(std::vector<Item>& heap) {
+    std::pop_heap(heap.begin(), heap.end(), std::greater<Item>());
+    const Item value = heap.back();
+    heap.pop_back();
+    return value;
+}
+
+inline void push_max(std::vector<Item>& heap, Item value) {
+    heap.push_back(value);
+    std::push_heap(heap.begin(), heap.end(), std::less<Item>());
+}
+
+inline void pop_max(std::vector<Item>& heap) {
+    std::pop_heap(heap.begin(), heap.end(), std::less<Item>());
+    heap.pop_back();
 }
 
 }  // namespace
@@ -80,81 +154,119 @@ float HNSW::dot(const float* query, int node) const {
     constexpr long long kSampleEvery = 64;
     const bool sample = (distance_evals_ % kSampleEvery) == 0;
     ++distance_evals_;
+    ++evals_by_phase_[g_phase];
     if (!sample) return dot_product(query, vector_of(node), dim_);
 
     const unsigned long long start = ns_rdtsc();
     const float value = dot_product(query, vector_of(node), dim_);
-    distance_cycles_ += static_cast<unsigned long long>(kSampleEvery) * (ns_rdtsc() - start);
+    const unsigned long long spent = ns_rdtsc() - start;
+    distance_cycles_ += static_cast<unsigned long long>(kSampleEvery) * spent;
+    cycles_by_phase_[g_phase] += static_cast<unsigned long long>(kSampleEvery) * spent;
     return value;
 }
 
-std::vector<std::pair<float, int>> HNSW::search_layer(const float* query,
-                                                      const std::vector<int>& entry,
-                                                      int ef, int level) const {
-    using Item = std::pair<float, int>;  // (distance, node)
-    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> candidates;
-    std::priority_queue<Item> results;
-    std::vector<char> visited(levels_of_node_.size(), 0);
+std::vector<Item> HNSW::search_layer_impl(const float* query, const std::vector<int>& entry,
+                                          int ef, int level, bool locked) const {
+    Scratch& s = scratch();
+    if (++s.epoch == 0) {  // wrapped: clear the stamps and start again
+        std::fill(s.marks.begin(), s.marks.end(), 0u);
+        s.epoch = 1;
+    }
+    const int nodes = static_cast<int>(levels_of_node_.size());
+    if (static_cast<int>(s.marks.size()) < nodes) {
+        s.marks.resize(static_cast<std::size_t>(nodes), 0u);
+    }
+    s.candidates.clear();
+    s.results.clear();
 
     for (int node : entry) {
-        if (node < 0 || node >= static_cast<int>(levels_of_node_.size())) continue;
-        if (visited[node]) continue;
-        visited[node] = 1;
+        if (node < 0 || node >= nodes) continue;
+        if (s.marks[static_cast<std::size_t>(node)] == s.epoch) continue;
+        s.marks[static_cast<std::size_t>(node)] = s.epoch;
         const float d = distance(query, node);
-        candidates.emplace(d, node);
-        results.emplace(d, node);
+        push_min(s.candidates, {d, node});
+        push_max(s.results, {d, node});
     }
-    if (results.empty()) return {};
+    if (s.results.empty()) return {};
 
-    while (!candidates.empty()) {
-        const auto [dist, node] = candidates.top();
-        candidates.pop();
-        const float worst = results.top().first;
-        if (dist > worst && static_cast<int>(results.size()) >= ef) break;
-        const auto& neighbours = links_[level][node];
-        for (int neighbour : neighbours) {
-            if (visited[neighbour]) continue;
-            visited[neighbour] = 1;
+    while (!s.candidates.empty()) {
+        const Item current = pop_min(s.candidates);
+        const float worst = s.results.front().first;
+        if (current.first > worst && static_cast<int>(s.results.size()) >= ef) break;
+
+        const Item* links = nullptr;
+        int count = 0;
+        if (!locked) {
+            const auto& neighbours = links_[level][current.second];
+            links = neighbours.data();
+            count = static_cast<int>(neighbours.size());
+        } else {
+            std::lock_guard<std::mutex> guard(lock_for(current.second));
+            const auto& neighbours = links_[level][current.second];
+            s.neighbours.assign(neighbours.begin(), neighbours.end());
+            links = s.neighbours.data();
+            count = static_cast<int>(s.neighbours.size());
+        }
+
+        // The vector of the next node is the cache miss that follows; start it
+        // before the dot product that needs it.
+        constexpr int kPrefetchAhead = 4;
+        for (int i = 0; i < count && i < kPrefetchAhead; ++i) {
+            prefetch_vector(vector_of(links[i].second));
+        }
+        for (int i = 0; i < count; ++i) {
+            if (i + kPrefetchAhead < count) {
+                prefetch_vector(vector_of(links[i + kPrefetchAhead].second));
+            }
+            const int neighbour = links[i].second;
+            if (s.marks[static_cast<std::size_t>(neighbour)] == s.epoch) continue;
+            s.marks[static_cast<std::size_t>(neighbour)] = s.epoch;
             const float nd = distance(query, neighbour);
-            if (static_cast<int>(results.size()) < ef || nd < results.top().first) {
-                candidates.emplace(nd, neighbour);
-                results.emplace(nd, neighbour);
-                if (static_cast<int>(results.size()) > ef) results.pop();
+            if (static_cast<int>(s.results.size()) < ef || nd < s.results.front().first) {
+                push_min(s.candidates, {nd, neighbour});
+                push_max(s.results, {nd, neighbour});
+                if (static_cast<int>(s.results.size()) > ef) pop_max(s.results);
             }
         }
     }
 
-    std::vector<Item> out;
-    out.reserve(results.size());
-    while (!results.empty()) {
-        out.push_back(results.top());
-        results.pop();
-    }
+    std::vector<Item> out(s.results.begin(), s.results.end());
     std::sort(out.begin(), out.end());
     return out;
 }
 
-std::vector<int> HNSW::select_neighbours(const float* query,
-                                         const std::vector<std::pair<float, int>>& candidates,
-                                         int M) const {
-    std::vector<int> selected;
-    selected.reserve(M);
+std::vector<Item> HNSW::search_layer(const float* query, const std::vector<int>& entry, int ef,
+                                     int level) const {
+    return search_layer_impl(query, entry, ef, level, false);
+}
+
+std::vector<Item> HNSW::search_layer_locked(const float* query, int entry, int ef,
+                                            int level) const {
+    return search_layer_impl(query, {entry}, ef, level, true);
+}
+
+std::vector<Link> HNSW::select_neighbours(const float* query,
+                                         const std::vector<Link>& candidates, int M) const {
+    std::vector<Link> selected;
+    selected.reserve(static_cast<std::size_t>(std::min<int>(M, static_cast<int>(candidates.size()))));
     for (const auto& [dist, node] : candidates) {
         if (static_cast<int>(selected.size()) >= M) break;
         bool keep = true;
-        for (int chosen : selected) {
-            if (distance(vector_of(node), chosen) <= dist) {
+        for (const auto& chosen : selected) {
+            if (distance(vector_of(node), chosen.second) <= dist) {
                 keep = false;
                 break;
             }
         }
-        if (keep) selected.push_back(node);
+        if (keep) selected.emplace_back(dist, node);
     }
     if (static_cast<int>(selected.size()) < M) {
         for (const auto& [dist, node] : candidates) {
             if (static_cast<int>(selected.size()) >= M) break;
-            if (std::find(selected.begin(), selected.end(), node) == selected.end()) {
-                selected.push_back(node);
+            if (std::find_if(selected.begin(), selected.end(), [node](const Link& link) {
+                    return link.second == node;
+                }) == selected.end()) {
+                selected.emplace_back(dist, node);
             }
         }
     }
@@ -202,28 +314,36 @@ void HNSW::insert_normalised(const float* row) {
     }
 
     int ep = entry_;
+    g_phase = kPhaseDescent;
     for (int lc = max_level_; lc > level; --lc) {
         const auto nearest = search_layer(vector_of(node), {ep}, 1, lc);
         if (!nearest.empty()) ep = nearest[0].second;
     }
 
     for (int lc = std::min(level, max_level_); lc >= 0; --lc) {
+        g_phase = kPhaseSearch;
         const auto candidates = search_layer(vector_of(node), {ep}, ef_construction_, lc);
+        g_phase = kPhaseSelect;
         const auto neighbours = select_neighbours(vector_of(node), candidates, M_);
         links_[lc][node] = neighbours;
         const int cap = (lc == 0) ? M0_ : M_;
-        for (int neighbour : neighbours) {
-            auto& conn = links_[lc][neighbour];
-            conn.push_back(node);
-            if (static_cast<int>(conn.size()) > cap) {
-                std::vector<std::pair<float, int>> scored;
-                scored.reserve(conn.size());
-                for (int other : conn) {
-                    scored.emplace_back(distance(vector_of(neighbour), other), other);
-                }
-                std::sort(scored.begin(), scored.end());
-                links_[lc][neighbour] = select_neighbours(vector_of(neighbour), scored, cap);
+        // The link to store on the neighbour's side is the new node, at the
+        // same distance (the metric is symmetric).
+        for (const Link& candidate : neighbours) {
+            const Link back{candidate.first, node};
+            auto& conn = links_[lc][candidate.second];
+            if (static_cast<int>(conn.size()) < cap) {
+                insert_sorted(conn, back);
+                continue;
             }
+            // The list is full. The new node can only change it when it is
+            // closer than the neighbour's worst link; otherwise skip the prune,
+            // as hnswlib does. The forward link (node -> neighbour) stays.
+            if (candidate.first >= conn.back().first) continue;
+            g_phase = kPhasePrune;
+            insert_sorted(conn, back);
+            conn = select_neighbours(vector_of(candidate.second), conn, cap);
+            g_phase = kPhaseSelect;
         }
         if (!candidates.empty()) ep = candidates[0].second;
     }
@@ -232,55 +352,6 @@ void HNSW::insert_normalised(const float* row) {
         max_level_ = level;
         entry_ = node;
     }
-}
-
-std::vector<std::pair<float, int>> HNSW::search_layer_locked(const float* query, int entry,
-                                                            int ef, int level) const {
-    using Item = std::pair<float, int>;  // (distance, node)
-    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> candidates;
-    std::priority_queue<Item> results;
-    std::vector<char> visited(levels_of_node_.size(), 0);
-
-    auto visit = [&](int node) {
-        const float d = distance(query, node);
-        candidates.emplace(d, node);
-        results.emplace(d, node);
-    };
-
-    if (entry < 0 || entry >= static_cast<int>(levels_of_node_.size())) return {};
-    visited[entry] = 1;
-    visit(entry);
-
-    while (!candidates.empty()) {
-        const auto [dist, node] = candidates.top();
-        candidates.pop();
-        const float worst = results.top().first;
-        if (dist > worst && static_cast<int>(results.size()) >= ef) break;
-        std::vector<int> neighbours;
-        {
-            std::lock_guard<std::mutex> guard(lock_for(node));
-            neighbours = links_[level][node];
-        }
-        for (int neighbour : neighbours) {
-            if (visited[neighbour]) continue;
-            visited[neighbour] = 1;
-            const float nd = distance(query, neighbour);
-            if (static_cast<int>(results.size()) < ef || nd < results.top().first) {
-                candidates.emplace(nd, neighbour);
-                results.emplace(nd, neighbour);
-                if (static_cast<int>(results.size()) > ef) results.pop();
-            }
-        }
-    }
-
-    std::vector<Item> out;
-    out.reserve(results.size());
-    while (!results.empty()) {
-        out.push_back(results.top());
-        results.pop();
-    }
-    std::sort(out.begin(), out.end());
-    return out;
 }
 
 void HNSW::insert_prepared(int node) {
@@ -296,32 +367,38 @@ void HNSW::insert_prepared(int node) {
     }
     if (ep < 0 || ep == node) return;
 
+    g_phase = kPhaseDescent;
     for (int lc = top; lc > level; --lc) {
         const auto nearest = search_layer_locked(query, ep, 1, lc);
         if (!nearest.empty()) ep = nearest[0].second;
     }
 
     for (int lc = std::min(level, top); lc >= 0; --lc) {
+        g_phase = kPhaseSearch;
         const auto candidates = search_layer_locked(query, ep, ef_construction_, lc);
+        g_phase = kPhaseSelect;
         const auto neighbours = select_neighbours(query, candidates, M_);
         {
             std::lock_guard<std::mutex> guard(lock_for(node));
             links_[lc][node] = neighbours;
         }
         const int cap = (lc == 0) ? M0_ : M_;
-        for (int neighbour : neighbours) {
-            std::lock_guard<std::mutex> guard(lock_for(neighbour));
-            auto& conn = links_[lc][neighbour];
-            conn.push_back(node);
-            if (static_cast<int>(conn.size()) > cap) {
-                std::vector<std::pair<float, int>> scored;
-                scored.reserve(conn.size());
-                for (int other : conn) {
-                    scored.emplace_back(distance(vector_of(neighbour), other), other);
-                }
-                std::sort(scored.begin(), scored.end());
-                links_[lc][neighbour] = select_neighbours(vector_of(neighbour), scored, cap);
+        for (const Link& candidate : neighbours) {
+            const Link back{candidate.first, node};
+            std::lock_guard<std::mutex> guard(lock_for(candidate.second));
+            auto& conn = links_[lc][candidate.second];
+            if (static_cast<int>(conn.size()) < cap) {
+                insert_sorted(conn, back);
+                continue;
             }
+            // Full list: prune only when the new node beats the worst link.
+            // The prune needs distance evaluations, so it runs under the lock;
+            // with the skip it is rare enough not to serialise the workers.
+            if (candidate.first >= conn.back().first) continue;
+            g_phase = kPhasePrune;
+            insert_sorted(conn, back);
+            conn = select_neighbours(vector_of(candidate.second), conn, cap);
+            g_phase = kPhaseSelect;
         }
         if (!candidates.empty()) ep = candidates[0].second;
     }

@@ -3,24 +3,28 @@
 What is left, in the order I would do it, with the reason and the measurement
 that would settle each item. Done items are in `docs/PROGRESS.md`.
 
-## 1. Parallel C++ HNSW build — started, 6x faster, 2.5x hnswlib left
+## 1. Parallel C++ HNSW build — done, 1.6x hnswlib
 
-Profiling found 76 % of the build in distance evaluations (23.0 s of 30.4 s on
-the SciFact-sized corpus). Insert batches now use per-node locks, with vectors,
-levels and link arrays reserved up front. Build on real SciFact vectors fell
-from 11.7 s to 2.1 s (about 5.8x); hnswlib is 0.68–0.77 s, so the 2x target is
-still open at about 2.8x.
+Profiling found 76 % of the build in distance evaluations. Insert batches now
+use per-node locks, with vectors, levels and link arrays reserved up front.
+Build on real SciFact vectors fell from 11.7 s to 2.1 s. Section T3 in
+`docs/PROGRESS.md` has those numbers.
 
 The parallel build first lost 1.5 points of recall at high `ef` (1.0000 to
 0.9850), because threads inserted high-level nodes before the upper layers
 existed, so those nodes never linked there. Inserting the batch in descending
-level order fixed it: recall is 0.9650/1.0000 at `ef` 10/80 against
-0.9683/1.0000 for one thread. The parallel path stays the default. Numbers in
-`docs/PROGRESS.md` section T3.
+level order fixed it. The parallel path stays the default.
 
-Work left: close the 2.8x gap. Candidates are fewer per-node locks (link
-updates per layer instead of per node) and a cheaper neighbour prune. Success
-stays: within 2x of hnswlib at unchanged recall, verified by
+T3b then took the build to 1.02 s against 0.65 s for hnswlib, 1.56x and inside
+the 2x target, at unchanged recall. The wins were a 4-accumulator dot product,
+thread-local search scratch, sorted link lists with their distances stored (so
+a full list is only pruned when the new node beats its farthest link), and 512
+lock stripes instead of 64.
+
+Work left, if this is picked up again: the all-thread setting is slower than 8
+threads on the uniform random corpus because the workers queue on the link
+locks. A layer-level lock, or pruning outside the node lock, would be the next
+step. Success stays: within 2x of hnswlib at unchanged recall, verified by
 `python scripts/run_sweep.py`.
 
 ## 2. Answer faithfulness — blocked on data

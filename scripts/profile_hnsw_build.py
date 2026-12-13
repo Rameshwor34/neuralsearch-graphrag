@@ -2,12 +2,14 @@
 
 Usage:
   python scripts/profile_hnsw_build.py          # C++ profile: timings and distance counts
+  python scripts/profile_hnsw_build.py --real   # same, on the cached SciFact vectors
   python scripts/profile_hnsw_build.py --python # Python core, small build only (time budget)
   python scripts/profile_hnsw_build.py --sweep  # C++ build at 1/2/4/8/all threads, medians + spread
   python scripts/profile_hnsw_build.py --ram    # peak RSS during the all-thread C++ build
 
 All runs use the same fixed synthetic SciFact-like corpus (5183 x 384, seed 42)
-so the profiles are comparable. No real data or model weights are loaded.
+so the profiles are comparable, except --real, which uses the 5183 cached
+bge-small SciFact vectors the benchmark builds. No model weights are loaded.
 
 The C++ profile binary is built by CMake (`-DNS_BUILD_PROFILE=ON`, target
 `hnsw_profile`), so it uses the same MSVC toolchain and flags as the extension.
@@ -35,6 +37,7 @@ RESULTS.mkdir(parents=True, exist_ok=True)
 
 CPP_BUILD = ROOT / "cpp" / "hnsw" / "build"
 CPP_SOURCE = ROOT / "cpp" / "hnsw"
+REAL_CORPUS = ROOT / "cache" / "embeddings" / "bge-small-en-v1.5" / "scifact.corpus.npy"
 
 DIM = 384
 N = 5183
@@ -134,10 +137,17 @@ def _parse_fields(stdout: str) -> dict[str, str]:
     return fields
 
 
-def run_cpp_profile(threads: int = 1) -> dict:
+def run_cpp_profile(threads: int = 1, real: bool = False) -> dict:
     """Run the standalone binary: wall time plus distance evaluations from C++."""
     binary = build_profile_binary()
-    proc = subprocess.run([str(binary), str(threads)], capture_output=True, text=True, timeout=600)
+    command = [str(binary), str(threads)]
+    corpus_note = "fixed synthetic corpus (5183 x 384, seed 42)"
+    if real:
+        if not REAL_CORPUS.exists():
+            raise RuntimeError(f"missing cached SciFact vectors: {REAL_CORPUS}")
+        command.append(str(REAL_CORPUS))
+        corpus_note = "cached bge-small SciFact vectors (5183 x 384)"
+    proc = subprocess.run(command, capture_output=True, text=True, timeout=600)
     if proc.returncode != 0:
         print(proc.stdout[-2000:], file=sys.stderr)
         print(proc.stderr[-2000:], file=sys.stderr)
@@ -147,10 +157,21 @@ def run_cpp_profile(threads: int = 1) -> dict:
     evals = int(f["cpp_distance_evals"])
     build_s = float(f["cpp_build_s"])
     distance_s = float(f["cpp_distance_s"])
+    vectors = int(f["cpp_size"])
+    phases = {}
+    for phase in ("descent", "search", "select", "prune"):
+        phase_evals = int(f[f"cpp_evals_{phase}"])
+        phases[phase] = {
+            "distance_evals": phase_evals,
+            "eval_share": round(phase_evals / evals, 3),
+            "time_s": round(float(f[f"cpp_s_{phase}"]), 3),
+            "time_share": round(float(f[f"cpp_share_s_{phase}"]), 3),
+        }
     return {
         "backend": "own-hnsw-cpp",
-        "vectors": int(f["cpp_size"]),
-        "dim": DIM,
+        "corpus": corpus_note,
+        "vectors": vectors,
+        "dim": int(f["cpp_dim"]),
         "M": M,
         "ef_construction": EF_CONSTRUCTION,
         "threads": int(f["cpp_threads"]),
@@ -158,13 +179,15 @@ def run_cpp_profile(threads: int = 1) -> dict:
         "levels": int(f["cpp_levels"]),
         "links": int(f["cpp_links"]),
         "distance_evals": evals,
-        "distance_evals_per_vector": round(evals / N, 1),
+        "distance_evals_per_vector": round(evals / vectors, 1),
         "distance_time_s": round(distance_s, 3),
         "distance_share": round(distance_s / build_s, 3),
+        "phases": phases,
         "note": (
             "standalone C++ binary, same insert path, no Python overhead; "
             "distance_time_s is rdtsc-cycles sampled on every 64th distance "
-            "evaluation, converted with a QPC-calibrated rate"
+            "evaluation, converted with a QPC-calibrated rate; phase counters are "
+            "not atomic, so they are only meaningful at 1 thread"
         ),
     }
 
@@ -284,6 +307,7 @@ def peak_ram() -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", action="store_true")
+    parser.add_argument("--real", action="store_true", help="profile on cached SciFact vectors")
     parser.add_argument("--sweep", action="store_true")
     parser.add_argument("--ram", action="store_true")
     parser.add_argument("--threads", type=int, default=1, help="threads for the profile run")
@@ -299,8 +323,8 @@ def main() -> int:
         result = peak_ram()
         path = RESULTS / "hnsw_profile_ram.json"
     else:
-        result = run_cpp_profile(args.threads)
-        path = RESULTS / "hnsw_profile_cpp.json"
+        result = run_cpp_profile(args.threads, real=args.real)
+        path = RESULTS / ("hnsw_profile_real.json" if args.real else "hnsw_profile_cpp.json")
 
     path.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))

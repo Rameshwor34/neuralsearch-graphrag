@@ -39,7 +39,8 @@ py::dict stats_py(const HNSW& self) {
     out["ef_search"] = self.ef_search();
     out["links"] = self.link_count();
     out["dim"] = self.dim();
-    out["memory_bytes"] = static_cast<long long>(self.size()) * self.dim() * 4 + self.link_count() * 8;
+    // 12 bytes per link: the node id plus the distance stored with it.
+    out["memory_bytes"] = static_cast<long long>(self.size()) * self.dim() * 4 + self.link_count() * 12;
     out["threads"] = self.threads();
     return out;
 }

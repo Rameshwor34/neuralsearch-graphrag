@@ -135,25 +135,25 @@ things are visible in `results/recall_qps.png`:
 
 | Backend | ef=10 | ef=40 | ef=80 | ef=160 | Build (s) |
 |---|---|---|---|---|---|
-| own HNSW (C++, AVX2) | 0.9683 / 17752 qps | 0.9983 / 8672 | 1.0000 / 5950 | 1.0000 / 3520 | 4.4 |
-| own HNSW (Python) | 0.9667 / 1731 qps | 0.9983 / 132 | 1.0000 / 91 | 1.0000 / 59 | 216.3 |
-| hnswlib | 0.9233 / 4335 qps | 0.9850 / 2035 | 0.9967 / 1394 | 1.0000 / 971 | 0.7 |
-| FAISS HNSW | 0.9117 / 4479 qps | 0.9883 / 2362 | 0.9983 / 1574 | 1.0000 / 847 | 1.7 |
+| own HNSW (C++, AVX2) | 0.9650 / 5259 qps | 0.9967 / 2215 | 1.0000 / 1600 | 1.0000 / 1074 | 1.1 |
+| own HNSW (Python) | 0.9667 / 292 qps | 0.9983 / 125 | 1.0000 / 89 | 1.0000 / 55 | 261.0 |
+| hnswlib | 0.9100 / 4254 qps | 0.9850 / 2368 | 0.9967 / 1522 | 1.0000 / 1189 | 0.7 |
+| FAISS HNSW | 0.9117 / 4304 qps | 0.9883 / 2183 | 0.9983 / 1731 | 1.0000 / 957 | 1.1 |
 
 1. The C++ core reaches recall 1.0 at `ef=80`; hnswlib and FAISS need `ef=160`.
-   At small `ef` the C++ recall is also higher (0.9683 vs 0.9233 at `ef=10`),
+   At small `ef` the C++ recall is also higher (0.9650 vs 0.9100 at `ef=10`),
    because it keeps a wider candidate set per step.
-2. The identical algorithm in C++ removes the Python constant: 5950 vs 91 qps at
-   `ef=80`, a 65x speed-up (10x at `ef=10`, where both cores visit few nodes and
-   fixed overheads dominate). It is also faster than hnswlib at every `ef` in
-   this run (5950 vs 1394 qps at `ef=80`).
+2. The identical algorithm in C++ removes the Python constant: 1600 vs 89 qps at
+   `ef=80`, an 18x speed-up. It is also faster than hnswlib in this run (1600 vs
+   1522 qps at `ef=80`) with higher recall.
 3. The caveat matters: 5,183 vectors is small, and hnswlib pays a per-call
    Python bridge cost that dominates at this size. The gap would shrink on a
    corpus where the distance computations outweigh the call overhead. This run
-   cannot show that, so it is not claimed.
-4. Build time is the weak point: 4.4 s against 0.7 s for hnswlib. Our build is
-   single-threaded and hnswlib parallelises inserts. That is the next change, and
-   it does not affect search quality.
+   cannot show that, so it is not claimed. Query rates also move by up to 2x
+   between runs on unchanged code, so rows are comparable within a run only.
+4. Build time was the weak point, at 4.4 s against 0.7 s. It is now 1.1 s: inserts
+   run on all cores, and section T3b of `docs/PROGRESS.md` records the profile
+   work that got there. Search quality was unchanged by it.
 
 `efSearch` saturates as the theory predicts: beyond roughly the size of the local
 neighbourhood, extra candidates cost time and return nothing.

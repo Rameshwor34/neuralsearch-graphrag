@@ -254,19 +254,21 @@ SciFact vectors (5,183), 60 queries, exact flat search as truth, `M=32`,
 
 | Backend | ef=10 | ef=40 | ef=80 | ef=160 | Build (s) |
 |---|---|---|---|---|---|
-| own HNSW (C++, AVX2) | 0.9683 / 17752 qps | 0.9983 / 8672 | 1.0000 / 5950 | 1.0000 / 3520 | 4.4 |
-| own HNSW (Python) | 0.9667 / 1731 qps | 0.9983 / 132 | 1.0000 / 91 | 1.0000 / 59 | 216.3 |
-| hnswlib | 0.9233 / 4335 qps | 0.9850 / 2035 | 0.9967 / 1394 | 1.0000 / 971 | 0.7 |
-| FAISS HNSW | 0.9117 / 4479 qps | 0.9883 / 2362 | 0.9983 / 1574 | 1.0000 / 847 | 1.7 |
+| own HNSW (C++, AVX2) | 0.9650 / 5259 qps | 0.9967 / 2215 | 1.0000 / 1600 | 1.0000 / 1074 | 1.1 |
+| own HNSW (Python) | 0.9667 / 292 qps | 0.9983 / 125 | 1.0000 / 89 | 1.0000 / 55 | 261.0 |
+| hnswlib | 0.9100 / 4254 qps | 0.9850 / 2368 | 0.9967 / 1522 | 1.0000 / 1189 | 0.7 |
+| FAISS HNSW | 0.9117 / 4304 qps | 0.9883 / 2183 | 0.9983 / 1731 | 1.0000 / 957 | 1.1 |
 
 Reading: the same graph, two constants. The Python core is a faithful reference
-and 13x slower per query than the compiled one at `ef=80` (91 vs 5950 qps). The
-C++ core (MSVC, AVX2, same algorithm, same seed) was faster than hnswlib at every
-`ef` in this run (5950 vs 1394 qps at `ef=80`) with equal recall, and it reaches
-recall 1.0 at `ef=80` while hnswlib needs `ef=160`. Two caveats: the index is small
-(5,183 vectors), so the Python-side call overhead inside hnswlib's `knn_query` is a
-large share of its time, and these numbers are from one process on one laptop. The
-C++ build is 6x slower than hnswlib's (4.4 s vs 0.7 s); that is the next target.
+and 18x slower per query than the compiled one at `ef=80` (89 vs 1600 qps). The
+C++ core (MSVC, AVX2, same algorithm, same seed) seats next to hnswlib on speed
+(1600 vs 1522 qps at `ef=80`) with higher recall, and it reaches recall 1.0 at
+`ef=80` while hnswlib needs `ef=160`. Two caveats: the index is small (5,183
+vectors), so the Python-side call overhead inside hnswlib's `knn_query` is a large
+share of its time, and these numbers are from one process on one laptop. Query
+rates in this sweep move by up to 2x between runs on the same code, so compare
+rows within a run, not across runs. The build is now parallel and close to
+hnswlib's: 1.1 s against 0.7 s.
 
 ## Quickstart
 

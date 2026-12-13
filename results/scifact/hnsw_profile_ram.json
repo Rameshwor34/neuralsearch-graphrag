@@ -5,8 +5,8 @@
   "M": 32,
   "ef_construction": 200,
   "threads": "all",
-  "build_time_s": 4.701,
-  "rss_before_mb": 44.85,
-  "rss_peak_mb": 57.3,
-  "rss_delta_mb": 12.46
+  "build_time_s": 1.971,
+  "rss_before_mb": 44.98,
+  "rss_peak_mb": 58.5,
+  "rss_delta_mb": 13.52
 }

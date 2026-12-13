@@ -19,6 +19,11 @@ struct SearchResult {
     std::vector<float> scores;
 };
 
+// A link stored with its distance from the owning node, so the lists stay
+// sorted and a neighbour can be tested against its worst link without a
+// distance evaluation.
+using Link = std::pair<float, int>;  // (distance to the owner, node)
+
 class HNSW {
 public:
     HNSW(int dim, int M, int ef_construction, int ef_search, uint64_t seed);
@@ -42,6 +47,15 @@ public:
     long long distance_evals() const { return distance_evals_; }
     unsigned long long distance_cycles() const { return distance_cycles_; }
 
+    // Where the distance work happens: descending through the upper layers,
+    // searching at the linking levels, picking the new node's links, and
+    // re-pruning a neighbour's full link list. Counters only fill when
+    // set_count_distances(true); they are not atomic, so read them at 1 thread.
+    enum Phase { kPhaseDescent = 0, kPhaseSearch = 1, kPhaseSelect = 2, kPhasePrune = 3,
+                 kPhaseCount = 4 };
+    long long evals_in_phase(int phase) const { return evals_by_phase_[phase]; }
+    unsigned long long cycles_in_phase(int phase) const { return cycles_by_phase_[phase]; }
+
     SearchResult search(const float* query, int k, int ef) const;
 
     // Diagnostics.
@@ -62,23 +76,28 @@ private:
     float dot(const float* query, int node) const;
     float distance(const float* query, int node) const { return 1.0f - dot(query, node); }
 
+    // One search implementation for both paths; locked=true copies each
+    // neighbour list under that node's lock so it is safe while other threads
+    // insert. Per-thread scratch (visited marks, heaps, copy buffer) is reused
+    // across calls, so a search allocates nothing.
+    std::vector<std::pair<float, int>> search_layer_impl(const float* query,
+                                                         const std::vector<int>& entry, int ef,
+                                                         int level, bool locked) const;
     std::vector<std::pair<float, int>> search_layer(const float* query,
                                                     const std::vector<int>& entry,
                                                     int ef, int level) const;
-    // Same search, but copies each neighbour list under that node's lock so it
-    // is safe while other threads insert.
     std::vector<std::pair<float, int>> search_layer_locked(const float* query, int entry,
                                                            int ef, int level) const;
-    std::vector<int> select_neighbours(const float* query,
-                                       const std::vector<std::pair<float, int>>& candidates,
-                                       int M) const;
+    // Heuristic link selection. Returns (distance, node) pairs in ascending
+    // distance order, so a stored list keeps its sort.
+    std::vector<Link> select_neighbours(const float* query,
+                                        const std::vector<Link>& candidates, int M) const;
     int random_level();
     void write_normalised_row(const float* row, float* target) const;
     void insert_normalised(const float* row);
     // Link an already stored node into the graph (data_, levels_of_node_ and
     // links_ must already contain it).
     void insert_prepared(int node);
-    void ensure_layer_capacity() const;
     std::mutex& lock_for(int node) const {
         return locks_[static_cast<size_t>(node) % locks_.size()];
     }
@@ -96,16 +115,20 @@ private:
 
     std::vector<float> data_;              // n * dim
     std::vector<int> levels_of_node_;      // top level per node
-    std::vector<std::vector<std::vector<int>>> links_;  // links_[level][node]
+    std::vector<std::vector<std::vector<Link>>> links_;  // links_[level][node]
+
     int entry_ = -1;
     int max_level_ = -1;
 
     // Striped per-node locks: fixed size so the vector never grows while
-    // threads hold references into it.
-    mutable std::vector<std::mutex> locks_{64};
+    // threads hold references into it. 512 stripes keep ~10 nodes per lock on
+    // the SciFact corpus, so 20 workers rarely collide.
+    mutable std::vector<std::mutex> locks_{512};
     mutable std::mutex entry_mutex_;
     mutable long long distance_evals_ = 0;
     mutable unsigned long long distance_cycles_ = 0;
+    mutable long long evals_by_phase_[kPhaseCount] = {0, 0, 0, 0};
+    mutable unsigned long long cycles_by_phase_[kPhaseCount] = {0, 0, 0, 0};
 };
 
 }  // namespace neuralsearch

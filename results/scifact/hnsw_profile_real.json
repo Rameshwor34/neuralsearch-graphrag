@@ -1,0 +1,43 @@
+{
+  "backend": "own-hnsw-cpp",
+  "corpus": "cached bge-small SciFact vectors (5183 x 384)",
+  "vectors": 5183,
+  "dim": 384,
+  "M": 32,
+  "ef_construction": 200,
+  "threads": 1,
+  "build_time_s": 6.218,
+  "levels": 4,
+  "links": 267905,
+  "distance_evals": 25288331,
+  "distance_evals_per_vector": 4879.1,
+  "distance_time_s": 4.044,
+  "distance_share": 0.65,
+  "phases": {
+    "descent": {
+      "distance_evals": 213017,
+      "eval_share": 0.008,
+      "time_s": 0.068,
+      "time_share": 0.011
+    },
+    "search": {
+      "distance_evals": 7659275,
+      "eval_share": 0.303,
+      "time_s": 1.689,
+      "time_share": 0.272
+    },
+    "select": {
+      "distance_evals": 2846762,
+      "eval_share": 0.113,
+      "time_s": 0.467,
+      "time_share": 0.075
+    },
+    "prune": {
+      "distance_evals": 14569277,
+      "eval_share": 0.576,
+      "time_s": 1.819,
+      "time_share": 0.293
+    }
+  },
+  "note": "standalone C++ binary, same insert path, no Python overhead; distance_time_s is rdtsc-cycles sampled on every 64th distance evaluation, converted with a QPC-calibrated rate; phase counters are not atomic, so they are only meaningful at 1 thread"
+}
