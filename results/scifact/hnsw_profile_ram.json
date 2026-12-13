@@ -1,0 +1,12 @@
+{
+  "backend": "own-hnsw-cpp",
+  "vectors": 5183,
+  "dim": 384,
+  "M": 32,
+  "ef_construction": 200,
+  "threads": "all",
+  "build_time_s": 4.687,
+  "rss_before_mb": 44.72,
+  "rss_peak_mb": 57.75,
+  "rss_delta_mb": 13.03
+}

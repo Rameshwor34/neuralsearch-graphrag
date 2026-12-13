@@ -1,0 +1,16 @@
+{
+  "backend": "own-hnsw-cpp",
+  "vectors": 5183,
+  "dim": 384,
+  "M": 32,
+  "ef_construction": 200,
+  "threads": 1,
+  "build_time_s": 30.674,
+  "levels": 4,
+  "links": 261502,
+  "distance_evals": 105569534,
+  "distance_evals_per_vector": 20368.4,
+  "distance_time_s": 23.749,
+  "distance_share": 0.774,
+  "note": "standalone C++ binary, same insert path, no Python overhead; distance_time_s is rdtsc-cycles sampled on every 64th distance evaluation, converted with a QPC-calibrated rate"
+}

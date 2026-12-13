@@ -3,13 +3,20 @@
 What is left, in the order I would do it, with the reason and the measurement
 that would settle each item. Done items are in `docs/PROGRESS.md`.
 
-## 1. Parallel C++ HNSW build — measured gap
+## 1. Parallel C++ HNSW build — started, 6x faster, 2.5x hnswlib left
 
-`own-hnsw-cpp` builds SciFact in 2.6 s (single-threaded inserts) against 0.7 s for
-hnswlib, while search is already faster than hnswlib at every `ef`. Inserts are
-the only remaining loss. Work: reserve the vectors and link arrays up front, then
-parallelise insert batches with per-node locks. Success: build time within 2x of
-hnswlib at unchanged recall, verified by `python scripts/run_sweep.py`.
+Profiling found 76 % of the build in distance evaluations (23.0 s of 30.4 s on
+the SciFact-sized corpus). Insert batches now use per-node locks, with vectors,
+levels and link arrays reserved up front. Build on real SciFact vectors fell
+from 11.7 s to 1.95 s (6.0x); hnswlib is 0.77 s, so the 2x target is still open.
+Recall falls 1.5 points (1.0000 to 0.9850 at high `ef`) because concurrent
+inserts see a partly built graph. Numbers in `docs/PROGRESS.md` section T3.
+
+Work left: close the 2.5x gap, and recover the lost recall. Candidates are a
+level-ordered insert order (high-level nodes first, so upper layers are stable
+before the bulk of level 0 links in) and pruning that excludes nodes still being
+linked. Success stays: within 2x of hnswlib at unchanged recall, verified by
+`python scripts/run_sweep.py`.
 
 ## 2. Answer faithfulness — blocked on data
 

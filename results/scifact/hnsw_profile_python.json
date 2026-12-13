@@ -1,0 +1,9 @@
+{
+  "backend": "own-hnsw-python",
+  "vectors": 200,
+  "dim": 384,
+  "M": 32,
+  "ef_construction": 200,
+  "build_time_s": 4.768,
+  "note": "small subset (200 vectors) only; full corpus timed out at >295 s"
+}

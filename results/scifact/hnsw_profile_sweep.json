@@ -1,0 +1,81 @@
+{
+  "backend": "own-hnsw-cpp",
+  "vectors": 5183,
+  "dim": 384,
+  "M": 32,
+  "ef_construction": 200,
+  "repeats": 3,
+  "threads": [
+    {
+      "threads": 1,
+      "build_time_s_runs": [
+        30.045,
+        29.815,
+        29.981
+      ],
+      "median_s": 29.981,
+      "min_s": 29.815,
+      "max_s": 30.045,
+      "spread_s": 0.23,
+      "recall_at_10": 1.0,
+      "speedup_vs_1_thread": 1.0
+    },
+    {
+      "threads": 2,
+      "build_time_s_runs": [
+        13.824,
+        12.981,
+        13.904
+      ],
+      "median_s": 13.824,
+      "min_s": 12.981,
+      "max_s": 13.904,
+      "spread_s": 0.923,
+      "recall_at_10": 1.0,
+      "speedup_vs_1_thread": 2.17
+    },
+    {
+      "threads": 4,
+      "build_time_s_runs": [
+        9.871,
+        9.848,
+        9.556
+      ],
+      "median_s": 9.848,
+      "min_s": 9.556,
+      "max_s": 9.871,
+      "spread_s": 0.315,
+      "recall_at_10": 1.0,
+      "speedup_vs_1_thread": 3.04
+    },
+    {
+      "threads": 8,
+      "build_time_s_runs": [
+        5.978,
+        5.935,
+        6.075
+      ],
+      "median_s": 5.978,
+      "min_s": 5.935,
+      "max_s": 6.075,
+      "spread_s": 0.14,
+      "recall_at_10": 1.0,
+      "speedup_vs_1_thread": 5.02
+    },
+    {
+      "threads": "all",
+      "build_time_s_runs": [
+        4.33,
+        4.761,
+        4.832
+      ],
+      "median_s": 4.761,
+      "min_s": 4.33,
+      "max_s": 4.832,
+      "spread_s": 0.502,
+      "recall_at_10": 0.994,
+      "speedup_vs_1_thread": 6.3
+    }
+  ],
+  "note": "recall_at_10 is measured on 50 indexed vectors against exact cosine at ef=200; the corpus is uniform random, so it is a sanity floor, not a SciFact claim"
+}

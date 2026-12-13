@@ -61,6 +61,49 @@ HNSW sweep, SciFact, 60 queries, `M=32`, `efConstruction=200`, exact flat truth:
 | hnswlib | 0.9233 / 4335 | 0.9967 / 1394 | 1.0000 / 971 | 0.7 |
 | faiss-hnsw | 0.9117 / 4479 | 0.9983 / 1574 | 1.0000 / 847 | 1.7 |
 
+## T3: parallel C++ HNSW build (2026-12-13)
+
+Profile first. `scripts/profile_hnsw_build.py` builds a standalone binary
+(`cpp/hnsw/profile_main.cpp`) with the same CMake toolchain and flags, and
+counts every distance evaluation with cycles spent in them. The SciFact-sized
+synthetic build (5183 x 384, `M=32`, `efConstruction=200`) makes 105,569,534
+distance evaluations and spends 23.0 s of 30.4 s inside them: 76 % of the
+build. The rest is link bookkeeping. Distance work is per node, so the insert
+batch now runs on several threads.
+
+Real SciFact vectors, same machine, 3 runs, median (`scripts/_tmp_ab_check.py`, old
+core built from the previous commit):
+
+| Core | Build (s) | Recall@10, ef=10 | Recall@10, ef=80 |
+|---|---|---|---|
+| old, one thread | 11.71 | 0.9683 (previous sweep) | 1.0000 (previous sweep) |
+| new, `threads=1` | 11.66 | 0.9683 | 1.0000 |
+| new, all threads (20) | 1.95 | 0.9533 | 0.9850 |
+| hnswlib | 0.77 | 0.9217 | 0.9967 |
+
+Thread sweep, synthetic corpus, 3 runs each (`results/scifact/hnsw_profile_sweep.json`):
+
+| Threads | Median (s) | Spread (s) | Speedup | Recall@10 |
+|---|---|---|---|---|
+| 1 | 29.98 | 0.23 | 1.0x | 1.000 |
+| 2 | 13.82 | 0.92 | 2.17x | 1.000 |
+| 4 | 9.85 | 0.32 | 3.04x | 1.000 |
+| 8 | 5.98 | 0.14 | 5.02x | 1.000 |
+| all (20) | 4.76 | 0.50 | 6.30x | 0.994 |
+
+Peak RSS during the all-thread build: 57.8 MB, +13.0 MB over the idle process
+(`hnsw_profile_ram.json`).
+
+Trade-off, measured and not hidden: the parallel build loses 1.5 points of
+recall on SciFact (0.9850 instead of 1.0000 at high `ef`), because each insert
+sees a partly built graph. That is inside the 0.05 tolerance of the parity
+test, and `threads=1` restores the old graph exactly. The build is 6.0x faster
+than before but still 2.5x hnswlib (1.95 s against 0.77 s), so the roadmap's
+2x target is not met yet.
+
+Not measured: ThreadSanitizer. MSVC does not ship TSan, so the locking is
+checked by the parity and recall tests, not by a race detector.
+
 ## Negative results, recorded on purpose
 
 1. Hybrid RRF loses nDCG@10 against dense alone on SciFact (0.7009 vs 0.7127)
@@ -88,5 +131,5 @@ HNSW sweep, SciFact, 60 queries, `M=32`, `efConstruction=200`, exact flat truth:
 ## Environment notes
 
 - Windows 11, Git Bash, Python 3.12.10 in `.venv`, torch 2.15.0+cpu.
-- 14 logical cores; `torch.set_num_threads(min(16, cpu_count))`.
+- 20 logical cores; `torch.set_num_threads(min(16, cpu_count))`.
 - git 2.56.0, gh 2.106.0 as `Rameshwor34`.
