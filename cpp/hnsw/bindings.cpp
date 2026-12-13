@@ -24,7 +24,8 @@ py::tuple search_py(const HNSW& self, py::array_t<float, py::array::c_style | py
 void add_batch_py(HNSW& self, py::array_t<float, py::array::c_style | py::array::forcecast> rows) {
     auto buffer = rows.request();
     if (buffer.ndim != 2) throw std::invalid_argument("rows must be 2-D (n, dim)");
-    self.add_batch(static_cast<const float*>(buffer.ptr), static_cast<int>(buffer.shape[0]));
+    self.add_batch_parallel(static_cast<const float*>(buffer.ptr),
+                            static_cast<int>(buffer.shape[0]), self.threads());
 }
 
 py::dict stats_py(const HNSW& self) {
@@ -39,6 +40,7 @@ py::dict stats_py(const HNSW& self) {
     out["links"] = self.link_count();
     out["dim"] = self.dim();
     out["memory_bytes"] = static_cast<long long>(self.size()) * self.dim() * 4 + self.link_count() * 8;
+    out["threads"] = self.threads();
     return out;
 }
 
@@ -56,6 +58,9 @@ PYBIND11_MODULE(_hnsw_cpp, m) {
         .def("level_histogram", &HNSW::level_histogram)
         .def("stats", &stats_py)
         .def_property("ef_search", &HNSW::ef_search, &HNSW::set_ef_search)
+        // 0 = all hardware threads. Set before add_batch; small batches stay
+        // sequential inside the core.
+        .def_property("threads", &HNSW::threads, &HNSW::set_threads)
         .def("__len__", &HNSW::size)
         .def_property_readonly("kind", [](const HNSW&) { return std::string("cpp"); });
 }

@@ -4,8 +4,10 @@
 #pragma once
 
 #include <cstdint>
+#include <mutex>
 #include <random>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -25,6 +27,19 @@ public:
     int add(const float* row);
     void add_batch(const float* rows, int n);
 
+    // Parallel batch insert with per-node locks. threads <= 0 picks the
+    // hardware concurrency. Small batches stay sequential: the lock traffic is
+    // not worth it below kParallelMinVectors.
+    void add_batch_parallel(const float* rows, int n, int threads);
+    void set_threads(int threads) { threads_ = threads; }
+    int threads() const { return threads_; }
+
+    // Distance-evaluation counter for profiling. Off by default so the timed
+    // builds pay nothing; the standalone profile binary turns it on.
+    void set_count_distances(bool on) { count_distances_ = on; }
+    long long distance_evals() const { return distance_evals_; }
+    unsigned long long distance_cycles() const { return distance_cycles_; }
+
     SearchResult search(const float* query, int k, int ef) const;
 
     // Diagnostics.
@@ -39,6 +54,8 @@ public:
     int ef_search() const { return ef_search_; }
     int M() const { return M_; }
 
+    static constexpr int kParallelMinVectors = 1024;
+
 private:
     float dot(const float* query, int node) const;
     float distance(const float* query, int node) const { return 1.0f - dot(query, node); }
@@ -46,11 +63,23 @@ private:
     std::vector<std::pair<float, int>> search_layer(const float* query,
                                                     const std::vector<int>& entry,
                                                     int ef, int level) const;
+    // Same search, but copies each neighbour list under that node's lock so it
+    // is safe while other threads insert.
+    std::vector<std::pair<float, int>> search_layer_locked(const float* query, int entry,
+                                                           int ef, int level) const;
     std::vector<int> select_neighbours(const float* query,
                                        const std::vector<std::pair<float, int>>& candidates,
                                        int M) const;
     int random_level();
+    void write_normalised_row(const float* row, float* target) const;
     void insert_normalised(const float* row);
+    // Link an already stored node into the graph (data_, levels_of_node_ and
+    // links_ must already contain it).
+    void insert_prepared(int node);
+    void ensure_layer_capacity() const;
+    std::mutex& lock_for(int node) const {
+        return locks_[static_cast<size_t>(node) % locks_.size()];
+    }
     const float* vector_of(int node) const { return data_.data() + static_cast<size_t>(node) * dim_; }
 
     int dim_;
@@ -58,6 +87,8 @@ private:
     int M0_;
     int ef_construction_;
     int ef_search_;
+    int threads_ = 0;  // 0 = hardware concurrency
+    bool count_distances_ = false;
     double mL_;
     std::mt19937_64 rng_;
 
@@ -66,6 +97,13 @@ private:
     std::vector<std::vector<std::vector<int>>> links_;  // links_[level][node]
     int entry_ = -1;
     int max_level_ = -1;
+
+    // Striped per-node locks: fixed size so the vector never grows while
+    // threads hold references into it.
+    mutable std::vector<std::mutex> locks_{64};
+    mutable std::mutex entry_mutex_;
+    mutable long long distance_evals_ = 0;
+    mutable unsigned long long distance_cycles_ = 0;
 };
 
 }  // namespace neuralsearch

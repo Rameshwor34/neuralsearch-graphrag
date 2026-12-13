@@ -1,7 +1,12 @@
 #include "hnsw_core.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 #include <limits>
 #include <queue>
 #include <stdexcept>
@@ -13,6 +18,16 @@
 namespace neuralsearch {
 
 namespace {
+
+inline unsigned long long ns_rdtsc() {
+#if defined(_MSC_VER)
+    return __rdtsc();
+#elif defined(__x86_64__) || defined(__i386__)
+    return __builtin_ia32_rdtsc();
+#else
+    return 0;
+#endif
+}
 
 // Dot product over a fixed dim, AVX2 when the compiler targets it.
 inline float dot_product(const float* a, const float* b, int dim) {
@@ -58,7 +73,19 @@ int HNSW::random_level() {
 }
 
 float HNSW::dot(const float* query, int node) const {
-    return dot_product(query, vector_of(node), dim_);
+    if (!count_distances_) return dot_product(query, vector_of(node), dim_);
+    // Profiling only. rdtsc costs about 20 cycles, so timing every 64th call
+    // and scaling it up adds well under 1 ns per evaluation; steady_clock was
+    // too coarse here and inflated the total beyond the build time.
+    constexpr long long kSampleEvery = 64;
+    const bool sample = (distance_evals_ % kSampleEvery) == 0;
+    ++distance_evals_;
+    if (!sample) return dot_product(query, vector_of(node), dim_);
+
+    const unsigned long long start = ns_rdtsc();
+    const float value = dot_product(query, vector_of(node), dim_);
+    distance_cycles_ += static_cast<unsigned long long>(kSampleEvery) * (ns_rdtsc() - start);
+    return value;
 }
 
 std::vector<std::pair<float, int>> HNSW::search_layer(const float* query,
@@ -146,18 +173,21 @@ void HNSW::add_batch(const float* rows, int n) {
     }
 }
 
-void HNSW::insert_normalised(const float* row) {
-    const int node = static_cast<int>(levels_of_node_.size());
+void HNSW::write_normalised_row(const float* row, float* target) const {
     // Normalise here as the Python core does: every distance is 1 - dot, which
     // is only cosine when both sides are unit length. Callers may pass raw rows.
-    const size_t offset = data_.size();
-    data_.resize(offset + static_cast<size_t>(dim_));
     float norm = 0.0f;
     for (int i = 0; i < dim_; ++i) norm += row[i] * row[i];
     norm = std::sqrt(norm);
     const float scale = norm > 0.0f ? 1.0f / norm : 1.0f;
-    float* target = data_.data() + offset;
     for (int i = 0; i < dim_; ++i) target[i] = row[i] * scale;
+}
+
+void HNSW::insert_normalised(const float* row) {
+    const int node = static_cast<int>(levels_of_node_.size());
+    const size_t offset = data_.size();
+    data_.resize(offset + static_cast<size_t>(dim_));
+    write_normalised_row(row, data_.data() + offset);
     const int level = random_level();
     levels_of_node_.push_back(level);
     while (static_cast<int>(links_.size()) <= level) links_.emplace_back();
@@ -202,6 +232,169 @@ void HNSW::insert_normalised(const float* row) {
         max_level_ = level;
         entry_ = node;
     }
+}
+
+std::vector<std::pair<float, int>> HNSW::search_layer_locked(const float* query, int entry,
+                                                            int ef, int level) const {
+    using Item = std::pair<float, int>;  // (distance, node)
+    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> candidates;
+    std::priority_queue<Item> results;
+    std::vector<char> visited(levels_of_node_.size(), 0);
+
+    auto visit = [&](int node) {
+        const float d = distance(query, node);
+        candidates.emplace(d, node);
+        results.emplace(d, node);
+    };
+
+    if (entry < 0 || entry >= static_cast<int>(levels_of_node_.size())) return {};
+    visited[entry] = 1;
+    visit(entry);
+
+    while (!candidates.empty()) {
+        const auto [dist, node] = candidates.top();
+        candidates.pop();
+        const float worst = results.top().first;
+        if (dist > worst && static_cast<int>(results.size()) >= ef) break;
+        std::vector<int> neighbours;
+        {
+            std::lock_guard<std::mutex> guard(lock_for(node));
+            neighbours = links_[level][node];
+        }
+        for (int neighbour : neighbours) {
+            if (visited[neighbour]) continue;
+            visited[neighbour] = 1;
+            const float nd = distance(query, neighbour);
+            if (static_cast<int>(results.size()) < ef || nd < results.top().first) {
+                candidates.emplace(nd, neighbour);
+                results.emplace(nd, neighbour);
+                if (static_cast<int>(results.size()) > ef) results.pop();
+            }
+        }
+    }
+
+    std::vector<Item> out;
+    out.reserve(results.size());
+    while (!results.empty()) {
+        out.push_back(results.top());
+        results.pop();
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+void HNSW::insert_prepared(int node) {
+    const float* query = vector_of(node);
+    const int level = levels_of_node_[node];
+
+    int ep;
+    int top;
+    {
+        std::lock_guard<std::mutex> guard(entry_mutex_);
+        ep = entry_;
+        top = max_level_;
+    }
+    if (ep < 0 || ep == node) return;
+
+    for (int lc = top; lc > level; --lc) {
+        const auto nearest = search_layer_locked(query, ep, 1, lc);
+        if (!nearest.empty()) ep = nearest[0].second;
+    }
+
+    for (int lc = std::min(level, top); lc >= 0; --lc) {
+        const auto candidates = search_layer_locked(query, ep, ef_construction_, lc);
+        const auto neighbours = select_neighbours(query, candidates, M_);
+        {
+            std::lock_guard<std::mutex> guard(lock_for(node));
+            links_[lc][node] = neighbours;
+        }
+        const int cap = (lc == 0) ? M0_ : M_;
+        for (int neighbour : neighbours) {
+            std::lock_guard<std::mutex> guard(lock_for(neighbour));
+            auto& conn = links_[lc][neighbour];
+            conn.push_back(node);
+            if (static_cast<int>(conn.size()) > cap) {
+                std::vector<std::pair<float, int>> scored;
+                scored.reserve(conn.size());
+                for (int other : conn) {
+                    scored.emplace_back(distance(vector_of(neighbour), other), other);
+                }
+                std::sort(scored.begin(), scored.end());
+                links_[lc][neighbour] = select_neighbours(vector_of(neighbour), scored, cap);
+            }
+        }
+        if (!candidates.empty()) ep = candidates[0].second;
+    }
+
+    {
+        std::lock_guard<std::mutex> guard(entry_mutex_);
+        if (level > max_level_) {
+            max_level_ = level;
+            entry_ = node;
+        }
+    }
+}
+
+void HNSW::add_batch_parallel(const float* rows, int n, int threads) {
+    if (n <= 0) return;
+    int workers = threads > 0 ? threads : static_cast<int>(std::thread::hardware_concurrency());
+    if (workers < 1) workers = 1;
+    if (workers == 1 || n < kParallelMinVectors) {
+        add_batch(rows, n);
+        return;
+    }
+
+    const int base = size();
+    // Levels are drawn in row order before any thread starts, so the level law
+    // and the Python core's sequence stay aligned.
+    std::vector<int> levels(static_cast<size_t>(n));
+    int top_level = -1;
+    for (int i = 0; i < n; ++i) {
+        levels[static_cast<size_t>(i)] = random_level();
+        top_level = std::max(top_level, levels[static_cast<size_t>(i)]);
+    }
+
+    // Grow every shared structure before the threads start: no vector may
+    // reallocate while another thread holds a reference into it.
+    data_.resize(static_cast<size_t>(base + n) * dim_);
+    levels_of_node_.resize(static_cast<size_t>(base + n));
+    while (static_cast<int>(links_.size()) <= top_level) links_.emplace_back();
+    for (auto& layer : links_) layer.resize(static_cast<size_t>(base + n));
+
+    int start = 0;
+    for (int i = 0; i < n; ++i) {
+        levels_of_node_[static_cast<size_t>(base + i)] = levels[static_cast<size_t>(i)];
+        write_normalised_row(rows + static_cast<size_t>(i) * dim_,
+                             data_.data() + static_cast<size_t>(base + i) * dim_);
+    }
+
+    if (entry_ < 0) {
+        // The first node seeds the entry point; then everyone else links in.
+        entry_ = base;
+        max_level_ = levels[0];
+        start = 1;
+    }
+
+    const int total = n;
+    std::atomic<int> next(start);
+    auto worker = [&]() {
+        for (;;) {
+            const int i = next.fetch_add(1, std::memory_order_relaxed);
+            if (i >= total) return;
+            insert_prepared(base + i);
+        }
+    };
+
+    std::vector<std::thread> pool;
+    const int count = std::min(workers, total - start);
+    pool.reserve(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i) pool.emplace_back(worker);
+    worker();
+    for (auto& thread : pool) thread.join();
+
+    // Layers above the entry point's level were only reserved, never linked;
+    // trim them so the layer count matches the sequential build.
+    links_.resize(static_cast<size_t>(std::max(max_level_, 0)) + 1);
 }
 
 SearchResult HNSW::search(const float* query, int k, int ef) const {

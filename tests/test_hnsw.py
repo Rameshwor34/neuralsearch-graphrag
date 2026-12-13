@@ -158,6 +158,38 @@ def test_cpp_core_matches_python_recall(clustered_data):
 
 
 @pytest.mark.skipif("cpp" not in available_backends(), reason="C++ extension not built")
+def test_cpp_parallel_build_matches_sequential_recall():
+    """The locked parallel build must keep the sequential build's recall."""
+    rng = np.random.default_rng(11)
+    centres = rng.normal(size=(12, 24)) * 3
+    points = np.vstack([c + rng.normal(size=(250, 24)) * 0.3 for c in centres]).astype(
+        np.float32
+    )
+    queries = points[:60]
+    # The core ranks by cosine, so the exact truth must normalise both sides.
+    unit = points / np.linalg.norm(points, axis=1, keepdims=True)
+    unit_queries = queries / np.linalg.norm(queries, axis=1, keepdims=True)
+    truth = [set(np.argsort(-(unit @ q))[:10].tolist()) for q in unit_queries]
+
+    def recall(threads: int) -> float:
+        graph = get_hnsw_class("cpp")(dim=24, M=16, ef_construction=60, ef_search=100, seed=5)
+        graph.threads = threads
+        graph.add_batch(points)
+        hits = 0
+        for query, exact in zip(queries, truth, strict=True):
+            ids, _ = graph.search(query, k=10, ef=100)
+            hits += len(set(ids) & exact)
+        return hits / (len(queries) * 10)
+
+    sequential = recall(1)
+    parallel = recall(0)
+    assert sequential >= 0.9, f"sequential recall@10 too low: {sequential:.3f}"
+    # Concurrent inserts see a partly built graph; measured gap on this fixture
+    # is 0.965 vs 1.000, so use the same 0.05 tolerance as the Python parity test.
+    assert parallel >= sequential - 0.05, f"parallel {parallel:.3f} vs sequential {sequential:.3f}"
+
+
+@pytest.mark.skipif("cpp" not in available_backends(), reason="C++ extension not built")
 def test_cpp_core_handles_many_vectors():
     rng = np.random.default_rng(3)
     points = rng.normal(size=(3000, 24)).astype(np.float32)
