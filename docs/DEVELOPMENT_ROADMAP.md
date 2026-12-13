@@ -8,14 +8,19 @@ that would settle each item. Done items are in `docs/PROGRESS.md`.
 Profiling found 76 % of the build in distance evaluations (23.0 s of 30.4 s on
 the SciFact-sized corpus). Insert batches now use per-node locks, with vectors,
 levels and link arrays reserved up front. Build on real SciFact vectors fell
-from 11.7 s to 1.95 s (6.0x); hnswlib is 0.77 s, so the 2x target is still open.
-Recall falls 1.5 points (1.0000 to 0.9850 at high `ef`) because concurrent
-inserts see a partly built graph. Numbers in `docs/PROGRESS.md` section T3.
+from 11.7 s to 2.1 s (about 5.8x); hnswlib is 0.68–0.77 s, so the 2x target is
+still open at about 2.8x.
 
-Work left: close the 2.5x gap, and recover the lost recall. Candidates are a
-level-ordered insert order (high-level nodes first, so upper layers are stable
-before the bulk of level 0 links in) and pruning that excludes nodes still being
-linked. Success stays: within 2x of hnswlib at unchanged recall, verified by
+The parallel build first lost 1.5 points of recall at high `ef` (1.0000 to
+0.9850), because threads inserted high-level nodes before the upper layers
+existed, so those nodes never linked there. Inserting the batch in descending
+level order fixed it: recall is 0.9650/1.0000 at `ef` 10/80 against
+0.9683/1.0000 for one thread. The parallel path stays the default. Numbers in
+`docs/PROGRESS.md` section T3.
+
+Work left: close the 2.8x gap. Candidates are fewer per-node locks (link
+updates per layer instead of per node) and a cheaper neighbour prune. Success
+stays: within 2x of hnswlib at unchanged recall, verified by
 `python scripts/run_sweep.py`.
 
 ## 2. Answer faithfulness — blocked on data

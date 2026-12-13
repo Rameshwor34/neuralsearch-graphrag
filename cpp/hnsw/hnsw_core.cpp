@@ -354,6 +354,18 @@ void HNSW::add_batch_parallel(const float* rows, int n, int threads) {
         top_level = std::max(top_level, levels[static_cast<size_t>(i)]);
     }
 
+    // Insert in descending level order (ties keep row order). A node links only
+    // up to the highest level the graph has reached so far, so threads that run
+    // before the first high-level node see a flat graph and drop their upper
+    // layers. Highest first makes every node link at all of its levels, which
+    // recovers the recall the row-order parallel build lost. Node ids stay
+    // base + row, so the external ids and level law are unchanged.
+    std::vector<int> order(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) order[static_cast<size_t>(i)] = i;
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+        return levels[static_cast<size_t>(a)] > levels[static_cast<size_t>(b)];
+    });
+
     // Grow every shared structure before the threads start: no vector may
     // reallocate while another thread holds a reference into it.
     data_.resize(static_cast<size_t>(base + n) * dim_);
@@ -369,9 +381,11 @@ void HNSW::add_batch_parallel(const float* rows, int n, int threads) {
     }
 
     if (entry_ < 0) {
-        // The first node seeds the entry point; then everyone else links in.
-        entry_ = base;
-        max_level_ = levels[0];
+        // The highest-level node seeds the entry point; then everyone else
+        // links in. It has the batch's top level, so nothing is skipped.
+        const int first = order[0];
+        entry_ = base + first;
+        max_level_ = levels[static_cast<size_t>(first)];
         start = 1;
     }
 
@@ -379,9 +393,9 @@ void HNSW::add_batch_parallel(const float* rows, int n, int threads) {
     std::atomic<int> next(start);
     auto worker = [&]() {
         for (;;) {
-            const int i = next.fetch_add(1, std::memory_order_relaxed);
-            if (i >= total) return;
-            insert_prepared(base + i);
+            const int position = next.fetch_add(1, std::memory_order_relaxed);
+            if (position >= total) return;
+            insert_prepared(base + order[static_cast<size_t>(position)]);
         }
     };
 

@@ -29,7 +29,9 @@ public:
 
     // Parallel batch insert with per-node locks. threads <= 0 picks the
     // hardware concurrency. Small batches stay sequential: the lock traffic is
-    // not worth it below kParallelMinVectors.
+    // not worth it below kParallelMinVectors. The batch inserts highest-level
+    // nodes first, so each node links at all of its levels; that keeps recall
+    // within a rounding step of the sequential build.
     void add_batch_parallel(const float* rows, int n, int threads);
     void set_threads(int threads) { threads_ = threads; }
     int threads() const { return threads_; }

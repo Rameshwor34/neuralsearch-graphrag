@@ -184,8 +184,10 @@ def test_cpp_parallel_build_matches_sequential_recall():
     sequential = recall(1)
     parallel = recall(0)
     assert sequential >= 0.9, f"sequential recall@10 too low: {sequential:.3f}"
-    # Concurrent inserts see a partly built graph; measured gap on this fixture
-    # is 0.965 vs 1.000, so use the same 0.05 tolerance as the Python parity test.
+    # Concurrent inserts see a partly built graph, so small gaps stay possible.
+    # The level-ordered insert (see add_batch_parallel) closes the large one:
+    # SciFact went from 0.9533/0.9850 to 0.9650/1.0000 against 0.9683/1.0000.
+    # Keep the same 0.05 tolerance as the Python parity test for run-to-run noise.
     assert parallel >= sequential - 0.05, f"parallel {parallel:.3f} vs sequential {sequential:.3f}"
 
 

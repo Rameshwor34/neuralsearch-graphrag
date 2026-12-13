@@ -77,29 +77,38 @@ core built from the previous commit):
 | Core | Build (s) | Recall@10, ef=10 | Recall@10, ef=80 |
 |---|---|---|---|
 | old, one thread | 11.71 | 0.9683 (previous sweep) | 1.0000 (previous sweep) |
-| new, `threads=1` | 11.66 | 0.9683 | 1.0000 |
-| new, all threads (20) | 1.95 | 0.9533 | 0.9850 |
+| new, `threads=1` | 12.1 | 0.9683 | 1.0000 |
+| new, all threads (20), row order | 1.95 | 0.9533 | 0.9850 |
+| new, all threads (20), level order | 2.1 | 0.9650 | 1.0000 |
 | hnswlib | 0.77 | 0.9217 | 0.9967 |
 
 Thread sweep, synthetic corpus, 3 runs each (`results/scifact/hnsw_profile_sweep.json`):
 
 | Threads | Median (s) | Spread (s) | Speedup | Recall@10 |
 |---|---|---|---|---|
-| 1 | 29.98 | 0.23 | 1.0x | 1.000 |
-| 2 | 13.82 | 0.92 | 2.17x | 1.000 |
-| 4 | 9.85 | 0.32 | 3.04x | 1.000 |
-| 8 | 5.98 | 0.14 | 5.02x | 1.000 |
-| all (20) | 4.76 | 0.50 | 6.30x | 0.994 |
+| 1 | 30.75 | 0.45 | 1.0x | 1.000 |
+| 2 | 13.46 | 0.09 | 2.28x | 1.000 |
+| 4 | 9.21 | 0.18 | 3.34x | 1.000 |
+| 8 | 6.07 | 0.05 | 5.06x | 1.000 |
+| all (20) | 4.71 | 0.08 | 6.53x | 0.998 |
 
-Peak RSS during the all-thread build: 57.8 MB, +13.0 MB over the idle process
+Peak RSS during the all-thread build: 57.3 MB, +12.5 MB over the idle process
 (`hnsw_profile_ram.json`).
 
-Trade-off, measured and not hidden: the parallel build loses 1.5 points of
-recall on SciFact (0.9850 instead of 1.0000 at high `ef`), because each insert
-sees a partly built graph. That is inside the 0.05 tolerance of the parity
-test, and `threads=1` restores the old graph exactly. The build is 6.0x faster
-than before but still 2.5x hnswlib (1.95 s against 0.77 s), so the roadmap's
-2x target is not met yet.
+Recall was lost first and then recovered. A node links only up to the highest
+layer that exists when it is inserted. In row order, many threads inserted
+high-level nodes before any high-level layer existed, so those nodes stood
+empty in the upper layers and the graph topped out at 0.9850. The batch now
+sorts by level, highest first (ties keep row order), before the workers take
+work. Every node then links at all of its levels and the entry point starts at
+the batch's top level. Node ids stay `base + row`, so ids, level draws and the
+Python parity stay unchanged. Real SciFact recall went from 0.9533/0.9850 to
+0.9650/1.0000 at `ef` 10/80, against 0.9683/1.0000 for one thread: a 0.003 gap,
+inside the 0.05 parity tolerance. Because the recall is back, the parallel path
+stays the default; `threads=1` still reproduces the old graph.
+
+The build is 6.5x faster than before but still about 2.8x hnswlib (2.1 s
+against 0.68–0.77 s across runs), so the roadmap's 2x target is not met yet.
 
 Not measured: ThreadSanitizer. MSVC does not ship TSan, so the locking is
 checked by the parity and recall tests, not by a race detector.
