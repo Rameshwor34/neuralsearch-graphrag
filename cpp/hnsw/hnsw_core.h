@@ -67,6 +67,12 @@ public:
     int size() const { return static_cast<int>(levels_of_node_.size()); }
     int dim() const { return dim_; }
     long long link_count() const;
+    // Copy of every link list as node ids, links_[level][node]. Used by tests
+    // that compare graph shape, not just recall.
+    std::vector<std::vector<std::vector<int>>> adjacency() const;
+    // FNV-1a hash over levels, link lists and the stored similarities. Two
+    // builds that produced the same graph return the same digest.
+    std::uint64_t graph_digest() const;
     double ef_construction() const { return ef_construction_; }
     void set_ef_search(int ef) { ef_search_ = ef; }
     int ef_search() const { return ef_search_; }

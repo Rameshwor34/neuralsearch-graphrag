@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <functional>
 
 #if defined(_MSC_VER)
@@ -579,6 +580,46 @@ long long HNSW::link_count() const {
         for (const auto& conn : layer) total += static_cast<long long>(conn.size());
     }
     return total;
+}
+
+std::vector<std::vector<std::vector<int>>> HNSW::adjacency() const {
+    std::vector<std::vector<std::vector<int>>> out(links_.size());
+    for (size_t level = 0; level < links_.size(); ++level) {
+        out[level].resize(links_[level].size());
+        for (size_t node = 0; node < links_[level].size(); ++node) {
+            const auto& conn = links_[level][node];
+            out[level][node].reserve(conn.size());
+            for (const Sim& link : conn) out[level][node].push_back(link.second);
+        }
+    }
+    return out;
+}
+
+std::uint64_t HNSW::graph_digest() const {
+    std::uint64_t hash = 1469598103934665603ULL;
+    const auto mix = [&hash](std::uint64_t value) {
+        for (int byte = 0; byte < 8; ++byte) {
+            hash ^= (value >> (8 * byte)) & 0xffU;
+            hash *= 1099511628211ULL;
+        }
+    };
+    mix(static_cast<std::uint64_t>(size()));
+    mix(static_cast<std::uint64_t>(dim()));
+    mix(static_cast<std::uint64_t>(max_level_ + 1));
+    for (int level : levels_of_node_) mix(static_cast<std::uint64_t>(level));
+    for (const auto& layer : links_) {
+        mix(static_cast<std::uint64_t>(layer.size()));
+        for (const auto& conn : layer) {
+            mix(static_cast<std::uint64_t>(conn.size()));
+            for (const Sim& link : conn) {
+                std::uint32_t bits = 0;
+                std::memcpy(&bits, &link.first, sizeof(bits));
+                mix(bits);
+                mix(static_cast<std::uint64_t>(link.second));
+            }
+        }
+    }
+    return hash;
 }
 
 }  // namespace neuralsearch

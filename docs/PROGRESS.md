@@ -229,6 +229,11 @@ The same real-vector sweep before the change
 ThreadSanitizer, so this is backed by the parity, determinism and link-count
 tests, not a race detector.
 
+The extension now exposes `adjacency()` and `graph_digest()`. Tests pin two
+`threads=1` builds to the same digest, not only the same link count, and require
+the parallel graph to keep at least 0.60 of the sequential directed links; five
+measured runs kept 0.672–0.678.
+
 The SciFact sweep (`results/scifact/hnsw_sweep.json`) gives own-hnsw-cpp a build
 of 1.1 s against 0.66 s for hnswlib, and recall 0.9650 / 1.0000 at `ef` 10/80,
 unchanged. Search speed did not regress: an isolated 60-query timing gives

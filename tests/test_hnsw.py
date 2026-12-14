@@ -193,20 +193,54 @@ def test_cpp_parallel_build_matches_sequential_recall():
 
 @pytest.mark.skipif("cpp" not in available_backends(), reason="C++ extension not built")
 def test_cpp_sequential_build_is_deterministic():
-    """The single-threaded graph is deterministic: two builds give the same links."""
+    """The single-threaded graph is deterministic, link for link."""
     rng = np.random.default_rng(11)
     centres = rng.normal(size=(12, 24)) * 3
     points = np.vstack([c + rng.normal(size=(250, 24)) * 0.3 for c in centres]).astype(
         np.float32
     )
-    def build():
+
+    def build() -> tuple[int, int]:
         g = get_hnsw_class("cpp")(dim=24, M=16, ef_construction=60, ef_search=100, seed=5)
         g.threads = 1
         g.add_batch(points)
-        return g.stats()["links"]
-    a = build()
-    b = build()
-    assert a == b, f"non-deterministic link count: {a} vs {b}"
+        return g.stats()["links"], g.graph_digest()
+
+    links_a, digest_a = build()
+    links_b, digest_b = build()
+    assert links_a == links_b, f"non-deterministic link count: {links_a} vs {links_b}"
+    assert digest_a == digest_b, f"non-deterministic graph: {digest_a} vs {digest_b}"
+
+
+@pytest.mark.skipif("cpp" not in available_backends(), reason="C++ extension not built")
+def test_cpp_parallel_build_overlaps_sequential_graph():
+    """The parallel graph must keep most of the sequential graph's links."""
+    rng = np.random.default_rng(11)
+    centres = rng.normal(size=(12, 24)) * 3
+    points = np.vstack([c + rng.normal(size=(250, 24)) * 0.3 for c in centres]).astype(
+        np.float32
+    )
+
+    def build(threads: int):
+        g = get_hnsw_class("cpp")(dim=24, M=16, ef_construction=60, ef_search=100, seed=5)
+        g.threads = threads
+        g.add_batch(points)
+        return g.adjacency()
+
+    sequential = build(1)
+    parallel = build(0)
+    shared = 0
+    total = 0
+    for level, layer in enumerate(sequential):
+        for node, links in enumerate(layer):
+            exact = set(links)
+            shared += len(exact & set(parallel[level][node]))
+            total += len(exact)
+    overlap = shared / total
+    # Inserts see a partly built graph, so the lists differ; five measured
+    # runs share 0.672-0.678 of the directed links. This floor catches a graph
+    # that has drifted apart while staying well above zero.
+    assert overlap >= 0.60, f"parallel/sequential link overlap too low: {overlap:.3f}"
 
 
 @pytest.mark.skipif("cpp" not in available_backends(), reason="C++ extension not built")

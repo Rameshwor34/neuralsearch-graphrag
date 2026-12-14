@@ -57,6 +57,8 @@ PYBIND11_MODULE(_hnsw_cpp, m) {
         .def("add_batch", &add_batch_py, py::arg("rows"))
         .def("search", &search_py, py::arg("query"), py::arg("k") = 10, py::arg("ef") = -1)
         .def("level_histogram", &HNSW::level_histogram)
+        .def("adjacency", &HNSW::adjacency)
+        .def("graph_digest", &HNSW::graph_digest)
         .def("stats", &stats_py)
         .def_property("ef_search", &HNSW::ef_search, &HNSW::set_ef_search)
         // 0 = all hardware threads. Set before add_batch; small batches stay
