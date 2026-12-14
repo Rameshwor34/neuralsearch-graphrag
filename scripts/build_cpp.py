@@ -78,9 +78,13 @@ def main() -> int:
 
     produced = list(BUILD.rglob("_hnsw_cpp*.pyd")) + list(BUILD.rglob("_hnsw_cpp*.so"))
     for path in produced:
-        shutil.copy2(path, TARGET / path.name)
-        print(f"copied {path.name} -> {TARGET}")
+        if path.parent != TARGET:
+            shutil.copy2(path, TARGET / path.name)
+            print(f"copied {path.name} -> {TARGET}")
 
+    # CMake writes the module straight into the package directory, so checking
+    # BUILD alone reported failure after a successful build.
+    installed = list(TARGET.glob("_hnsw_cpp*.pyd")) + list(TARGET.glob("_hnsw_cpp*.so"))
     probe = "from neuralsearch.hnsw import available_backends; print(available_backends())"
     check = subprocess.run(
         [sys.executable, "-c", probe],
@@ -88,7 +92,7 @@ def main() -> int:
         capture_output=True,
     )
     print(check.stdout.strip() or check.stderr.strip())
-    return 0 if produced else 1
+    return 0 if installed and "cpp" in check.stdout else 1
 
 
 if __name__ == "__main__":

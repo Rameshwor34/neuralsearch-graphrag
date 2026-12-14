@@ -69,8 +69,10 @@ double cycles_per_second() {
         }
         std::string header(header_len, '\0');
         in.read(&header[0], static_cast<std::streamsize>(header_len));
-        // Reject fortran-order arrays: we only handle C-order here.
-        if (header.find("fortran_order") != std::string::npos) return false;
+        // Reject fortran-order arrays: we only handle C-order here. The key is
+        // always present, so test its value; matching the key rejected every
+        // file, including the cached C-order SciFact vectors.
+        if (header.find("'fortran_order': True") != std::string::npos) return false;
         if (header.find("'<f4'") == std::string::npos) return false;
 
         const std::size_t shape = header.find("'shape':");
