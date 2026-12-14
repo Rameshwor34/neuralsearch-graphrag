@@ -23,11 +23,13 @@ lock stripes instead of 64.
 
 Work left, if this is picked up again: on uniform random vectors all 20 threads
 are still slower than 8 because every insert searches further and workers queue
-on the link locks. On the real SciFact vectors 20 threads win, 0.132 s against
-0.180 s for 8 (`hnsw_profile_real_threads.json`), so the default stays at the
-hardware concurrency. A layer-level lock, or pruning outside the node lock,
-would be the next step for the synthetic case. Success stays: within 2x of
-hnswlib at unchanged recall, verified by `python scripts/run_sweep.py`.
+on the link locks. On the real SciFact vectors 20 threads win, 0.127 s against
+0.173 s for 8 (`hnsw_profile_real_threads.json`), so the default stays at the
+hardware concurrency. Re-pruning outside the node lock is done and made the
+parallel build about 4 % faster with one thread unchanged (see "Pruning outside
+the node lock" in `docs/PROGRESS.md`). A layer-level lock remains the next step
+for the synthetic case. Success stays: within 2x of hnswlib at unchanged recall,
+verified by `python scripts/run_sweep.py`.
 
 ## 2. Answer faithfulness — blocked on data
 

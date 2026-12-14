@@ -198,15 +198,36 @@ the cached SciFact vectors: five interleaved runs at 1, 8 and all 20 threads
 
 | Threads | Median (s) | Spread (s) | Speedup | Recall@10 |
 |---|---|---|---|---|
-| 1 | 1.139 | 0.060 | 1.0x | 1.000 |
-| 8 | 0.180 | 0.003 | 6.33x | 0.998 |
-| all (20) | 0.132 | 0.003 | 8.63x | 0.998 |
+| 1 | 1.135 | 0.285 | 1.0x | 1.000 |
+| 8 | 0.173 | 0.009 | 6.56x | 0.998 |
+| all (20) | 0.127 | 0.016 | 8.94x | 0.998 |
 
 Every `threads=1` build kept 267,905 links. Parallel builds landed between
-266,852 and 267,318 links because insert order is not deterministic; recall
+266,911 and 267,263 links because insert order is not deterministic; recall
 moved by 0.002, well inside the 0.05 parity tolerance. All 20 threads beat 8 on
 real vectors, so the default stays at the hardware concurrency. An 8-thread cap
 would make the real build 36 % slower.
+
+### Pruning outside the node lock (2026-12-15)
+
+The re-prune used to run inside the neighbour's node lock, so every heuristic
+comparison blocked any other worker touching that node. It now copies the list
+under the lock, runs the heuristic outside it, and commits only if the list is
+still equal to the snapshot. If another thread changed the list, the new
+contents are snapshotted and the prune is retried; after three collisions it
+falls back to the old in-lock prune. No update can be lost because assignment
+only happens on an exact match. `threads=1` does not take this path, so its
+graph, link count (267,905) and recall are unchanged, and the distance
+evaluation count at one thread stays at 25.29 M: the candidate list was already
+capped at existing links plus the new link, the same bound hnswlib uses, so the
+win is lock hold time rather than fewer dots.
+
+The same real-vector sweep before the change
+(`results/scifact/hnsw_profile_real_threads_before_lock_prune.json`) recorded
+0.180 s at 8 threads and 0.132 s at all; after it, 0.173 s and 0.127 s, about
+4 % faster at both settings, with recall unchanged. MSVC has no
+ThreadSanitizer, so this is backed by the parity, determinism and link-count
+tests, not a race detector.
 
 The SciFact sweep (`results/scifact/hnsw_sweep.json`) gives own-hnsw-cpp a build
 of 1.1 s against 0.66 s for hnswlib, and recall 0.9650 / 1.0000 at `ef` 10/80,

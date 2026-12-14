@@ -392,23 +392,8 @@ void HNSW::insert_prepared(int node) {
             std::lock_guard<std::mutex> guard(lock_for(node));
             links_[lc][node] = neighbours;
         }
-        const int cap = (lc == 0) ? M0_ : M_;
         for (const Sim& candidate : neighbours) {
-            const Sim back{candidate.first, node};
-            std::lock_guard<std::mutex> guard(lock_for(candidate.second));
-            auto& conn = links_[lc][candidate.second];
-            if (static_cast<int>(conn.size()) < cap) {
-                insert_sorted(conn, back);
-                continue;
-            }
-            // Full list: prune only when the new node beats the worst link.
-            // The prune needs distance evaluations, so it runs under the lock;
-            // with the skip it is rare enough not to serialise the workers.
-            if (candidate.first >= conn.back().first) continue;
-            g_phase = kPhasePrune;
-            insert_sorted(conn, back);
-            conn = select_neighbours(vector_of(candidate.second), conn, cap);
-            g_phase = kPhaseSelect;
+            link_neighbour(candidate.second, lc, {candidate.first, node});
         }
         if (!candidates.empty()) ep = candidates[0].second;
     }
@@ -420,6 +405,60 @@ void HNSW::insert_prepared(int node) {
             entry_ = node;
         }
     }
+}
+
+void HNSW::link_neighbour(int owner, int level, const Sim& back) {
+    const int cap = (level == 0) ? M0_ : M_;
+    std::vector<Sim> snapshot;
+    {
+        std::lock_guard<std::mutex> guard(lock_for(owner));
+        auto& conn = links_[level][owner];
+        if (static_cast<int>(conn.size()) < cap) {
+            insert_sorted(conn, back);
+            return;
+        }
+        // Full list: prune only when the new node beats the worst link.
+        if (back.first >= conn.back().first) return;
+        snapshot = conn;
+    }
+
+    // The candidate list is the existing cap links plus the new one, the same
+    // bound hnswlib uses. Run the heuristic outside the lock. Other threads may
+    // update the same list meanwhile, so commit only if the list still equals
+    // the snapshot; otherwise retry from the new contents so no concurrent
+    // link is lost.
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        std::vector<Sim> candidates = snapshot;
+        insert_sorted(candidates, back);
+        g_phase = kPhasePrune;
+        auto pruned = select_neighbours(vector_of(owner), candidates, cap);
+        g_phase = kPhaseSelect;
+        std::lock_guard<std::mutex> guard(lock_for(owner));
+        auto& conn = links_[level][owner];
+        if (conn == snapshot) {
+            conn = std::move(pruned);
+            return;
+        }
+        snapshot = conn;
+        if (static_cast<int>(snapshot.size()) < cap) {
+            insert_sorted(conn, back);
+            return;
+        }
+        if (back.first >= snapshot.back().first) return;
+    }
+
+    // Contended three times: finish under the lock, as before.
+    std::lock_guard<std::mutex> guard(lock_for(owner));
+    auto& conn = links_[level][owner];
+    if (static_cast<int>(conn.size()) < cap) {
+        insert_sorted(conn, back);
+        return;
+    }
+    if (back.first >= conn.back().first) return;
+    g_phase = kPhasePrune;
+    insert_sorted(conn, back);
+    conn = select_neighbours(vector_of(owner), conn, cap);
+    g_phase = kPhaseSelect;
 }
 
 void HNSW::add_batch_parallel(const float* rows, int n, int threads) {

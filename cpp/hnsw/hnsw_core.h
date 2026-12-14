@@ -101,6 +101,10 @@ private:
     // Link an already stored node into the graph (data_, levels_of_node_ and
     // links_ must already contain it).
     void insert_prepared(int node);
+    // Add the back-link from neighbour owner to node. When owner's list is full
+    // the re-prune runs outside the node lock, then merges only if the list is
+    // unchanged; contended cases retry and finally fall back to an in-lock prune.
+    void link_neighbour(int owner, int level, const Sim& back);
     std::mutex& lock_for(int node) const {
         return locks_[static_cast<size_t>(node) % locks_.size()];
     }
