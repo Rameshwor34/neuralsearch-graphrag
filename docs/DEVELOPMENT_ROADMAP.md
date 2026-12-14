@@ -21,11 +21,13 @@ thread-local search scratch, sorted link lists with their distances stored (so
 a full list is only pruned when the new node beats its farthest link), and 512
 lock stripes instead of 64.
 
-Work left, if this is picked up again: the all-thread setting is slower than 8
-threads on the uniform random corpus because the workers queue on the link
-locks. A layer-level lock, or pruning outside the node lock, would be the next
-step. Success stays: within 2x of hnswlib at unchanged recall, verified by
-`python scripts/run_sweep.py`.
+Work left, if this is picked up again: on uniform random vectors all 20 threads
+are still slower than 8 because every insert searches further and workers queue
+on the link locks. On the real SciFact vectors 20 threads win, 0.132 s against
+0.180 s for 8 (`hnsw_profile_real_threads.json`), so the default stays at the
+hardware concurrency. A layer-level lock, or pruning outside the node lock,
+would be the next step for the synthetic case. Success stays: within 2x of
+hnswlib at unchanged recall, verified by `python scripts/run_sweep.py`.
 
 ## 2. Answer faithfulness — blocked on data
 

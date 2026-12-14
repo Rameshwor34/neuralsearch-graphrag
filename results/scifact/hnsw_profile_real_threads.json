@@ -1,0 +1,103 @@
+{
+  "backend": "own-hnsw-cpp",
+  "corpus": "cached bge-small SciFact vectors (5183 x 384)",
+  "vectors": 5183,
+  "dim": 384,
+  "M": 32,
+  "ef_construction": 200,
+  "repeats": 5,
+  "order": "interleaved 1,8,all per repetition",
+  "threads": [
+    {
+      "threads": 1,
+      "build_time_s_runs": [
+        1.139,
+        1.102,
+        1.155,
+        1.095,
+        1.145
+      ],
+      "median_s": 1.139,
+      "min_s": 1.095,
+      "max_s": 1.155,
+      "spread_s": 0.06,
+      "recall_at_10_runs": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "recall_at_10_median": 1.0,
+      "links_runs": [
+        267905,
+        267905,
+        267905,
+        267905,
+        267905
+      ],
+      "speedup_vs_1_thread": 1.0
+    },
+    {
+      "threads": 8,
+      "build_time_s_runs": [
+        0.181,
+        0.18,
+        0.178,
+        0.178,
+        0.181
+      ],
+      "median_s": 0.18,
+      "min_s": 0.178,
+      "max_s": 0.181,
+      "spread_s": 0.003,
+      "recall_at_10_runs": [
+        0.996,
+        0.998,
+        0.998,
+        0.998,
+        0.998
+      ],
+      "recall_at_10_median": 0.998,
+      "links_runs": [
+        267214,
+        267274,
+        267219,
+        267318,
+        267233
+      ],
+      "speedup_vs_1_thread": 6.33
+    },
+    {
+      "threads": "all",
+      "build_time_s_runs": [
+        0.131,
+        0.134,
+        0.131,
+        0.132,
+        0.132
+      ],
+      "median_s": 0.132,
+      "min_s": 0.131,
+      "max_s": 0.134,
+      "spread_s": 0.003,
+      "recall_at_10_runs": [
+        0.998,
+        0.998,
+        0.998,
+        0.998,
+        0.998
+      ],
+      "recall_at_10_median": 0.998,
+      "links_runs": [
+        267141,
+        267076,
+        266905,
+        266879,
+        266852
+      ],
+      "speedup_vs_1_thread": 8.63
+    }
+  ],
+  "note": "recall_at_10 is measured on 50 indexed vectors against exact cosine at ef=200; links are listed because the parallel graph is not deterministic, while threads=1 must stay at 267,905"
+}

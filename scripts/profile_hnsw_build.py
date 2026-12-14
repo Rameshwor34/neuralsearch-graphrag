@@ -5,11 +5,13 @@ Usage:
   python scripts/profile_hnsw_build.py --real   # same, on the cached SciFact vectors
   python scripts/profile_hnsw_build.py --python # Python core, small build only (time budget)
   python scripts/profile_hnsw_build.py --sweep  # C++ build at 1/2/4/8/all threads, medians + spread
+  python scripts/profile_hnsw_build.py --real-sweep  # same, on cached SciFact vectors, 1/8/all
   python scripts/profile_hnsw_build.py --ram    # peak RSS during the all-thread C++ build
 
 All runs use the same fixed synthetic SciFact-like corpus (5183 x 384, seed 42)
-so the profiles are comparable, except --real, which uses the 5183 cached
-bge-small SciFact vectors the benchmark builds. No model weights are loaded.
+so the profiles are comparable, except --real and --real-sweep, which use the
+5183 cached bge-small SciFact vectors the benchmark builds. No model weights are
+loaded.
 
 The C++ profile binary is built by CMake (`-DNS_BUILD_PROFILE=ON`, target
 `hnsw_profile`), so it uses the same MSVC toolchain and flags as the extension.
@@ -45,7 +47,9 @@ SEED = 42
 M = 32
 EF_CONSTRUCTION = 200
 THREAD_SETTINGS = (1, 2, 4, 8, 0)  # 0 = all hardware threads
+REAL_THREAD_SETTINGS = (1, 8, 0)
 REPEATS = 3
+REAL_REPEATS = 5
 """SciFact-sized synthetic corpus and the HNSW config used in the README sweep."""
 
 
@@ -258,6 +262,77 @@ def sweep_threads() -> dict:
     }
 
 
+def real_thread_sweep() -> dict:
+    """Build on the cached SciFact vectors at 1/8/all threads, interleaved."""
+    if not REAL_CORPUS.exists():
+        raise RuntimeError(f"missing cached SciFact vectors: {REAL_CORPUS}")
+    data = np.load(REAL_CORPUS).astype(np.float32)
+    queries = data[:50]
+    runs: dict[int, list[dict[str, float | int]]] = {
+        setting: [] for setting in REAL_THREAD_SETTINGS
+    }
+    for _ in range(REAL_REPEATS):
+        for setting in REAL_THREAD_SETTINGS:
+            graph = get_hnsw_class("cpp")(
+                dim=DIM,
+                M=M,
+                ef_construction=EF_CONSTRUCTION,
+                ef_search=64,
+                seed=SEED,
+            )
+            graph.threads = setting
+            t0 = time.perf_counter()
+            graph.add_batch(data)
+            elapsed = time.perf_counter() - t0
+            runs[setting].append(
+                {
+                    "build_s": round(elapsed, 3),
+                    "recall_at_10": recall_at_10(graph, data, queries),
+                    "links": int(graph.stats()["links"]),
+                }
+            )
+            del graph
+
+    rows: list[dict[str, object]] = []
+    for setting in REAL_THREAD_SETTINGS:
+        times = [float(run["build_s"]) for run in runs[setting]]
+        recalls = [float(run["recall_at_10"]) for run in runs[setting]]
+        rows.append(
+            {
+                "threads": "all" if setting == 0 else setting,
+                "build_time_s_runs": times,
+                "median_s": round(statistics.median(times), 3),
+                "min_s": round(min(times), 3),
+                "max_s": round(max(times), 3),
+                "spread_s": round(max(times) - min(times), 3),
+                "recall_at_10_runs": recalls,
+                "recall_at_10_median": round(statistics.median(recalls), 4),
+                "links_runs": [int(run["links"]) for run in runs[setting]],
+            }
+        )
+
+    base = float(rows[0]["median_s"])
+    for row in rows:
+        row["speedup_vs_1_thread"] = round(base / float(row["median_s"]), 2)
+
+    return {
+        "backend": "own-hnsw-cpp",
+        "corpus": "cached bge-small SciFact vectors (5183 x 384)",
+        "vectors": int(data.shape[0]),
+        "dim": int(data.shape[1]),
+        "M": M,
+        "ef_construction": EF_CONSTRUCTION,
+        "repeats": REAL_REPEATS,
+        "order": "interleaved 1,8,all per repetition",
+        "threads": rows,
+        "note": (
+            "recall_at_10 is measured on 50 indexed vectors against exact cosine "
+            "at ef=200; links are listed because the parallel graph is not "
+            "deterministic, while threads=1 must stay at 267,905"
+        ),
+    }
+
+
 def peak_ram() -> dict:
     """Peak RSS during the all-thread C++ build, sampled in a background thread."""
     import psutil
@@ -308,6 +383,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", action="store_true")
     parser.add_argument("--real", action="store_true", help="profile on cached SciFact vectors")
+    parser.add_argument(
+        "--real-sweep",
+        action="store_true",
+        help="thread sweep on the cached SciFact vectors",
+    )
     parser.add_argument("--sweep", action="store_true")
     parser.add_argument("--ram", action="store_true")
     parser.add_argument("--threads", type=int, default=1, help="threads for the profile run")
@@ -319,6 +399,9 @@ def main() -> int:
     elif args.sweep:
         result = sweep_threads()
         path = RESULTS / "hnsw_profile_sweep.json"
+    elif args.real_sweep:
+        result = real_thread_sweep()
+        path = RESULTS / "hnsw_profile_real_threads.json"
     elif args.ram:
         result = peak_ram()
         path = RESULTS / "hnsw_profile_ram.json"

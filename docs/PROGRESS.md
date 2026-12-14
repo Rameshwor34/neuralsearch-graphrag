@@ -189,6 +189,25 @@ random vectors make every insert search much further, so the workers queue on
 the link locks. Peak RSS during the all-thread build is 58.5 MB, +13.5 MB over
 the idle process (`hnsw_profile_ram.json`).
 
+### Real-vector thread sweep (2026-12-15)
+
+The synthetic corpus overstates lock contention, so the sweep was repeated on
+the cached SciFact vectors: five interleaved runs at 1, 8 and all 20 threads
+(`python scripts/profile_hnsw_build.py --real-sweep`,
+`results/scifact/hnsw_profile_real_threads.json`):
+
+| Threads | Median (s) | Spread (s) | Speedup | Recall@10 |
+|---|---|---|---|---|
+| 1 | 1.139 | 0.060 | 1.0x | 1.000 |
+| 8 | 0.180 | 0.003 | 6.33x | 0.998 |
+| all (20) | 0.132 | 0.003 | 8.63x | 0.998 |
+
+Every `threads=1` build kept 267,905 links. Parallel builds landed between
+266,852 and 267,318 links because insert order is not deterministic; recall
+moved by 0.002, well inside the 0.05 parity tolerance. All 20 threads beat 8 on
+real vectors, so the default stays at the hardware concurrency. An 8-thread cap
+would make the real build 36 % slower.
+
 The SciFact sweep (`results/scifact/hnsw_sweep.json`) gives own-hnsw-cpp a build
 of 1.1 s against 0.66 s for hnswlib, and recall 0.9650 / 1.0000 at `ef` 10/80,
 unchanged. Search speed did not regress: an isolated 60-query timing gives
