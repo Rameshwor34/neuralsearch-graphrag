@@ -439,11 +439,23 @@ void HNSW::add_batch_parallel(const float* rows, int n, int threads) {
         top_level = std::max(top_level, levels[static_cast<size_t>(i)]);
     }
 
-    std::vector<int> order(static_cast<size_t>(n));
-    for (int i = 0; i < n; ++i) order[static_cast<size_t>(i)] = i;
-    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+    std::vector<int> sorted(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) sorted[static_cast<size_t>(i)] = i;
+    std::stable_sort(sorted.begin(), sorted.end(), [&](int a, int b) {
         return levels[static_cast<size_t>(a)] > levels[static_cast<size_t>(b)];
     });
+    std::vector<int> order;
+    order.reserve(static_cast<size_t>(n));
+    if (n > 0) {
+        order.push_back(sorted[0]);
+        int lo = 1, hi = n - 1;
+        bool take_hi = false;
+        while (lo <= hi) {
+            if (take_hi) order.push_back(sorted[static_cast<size_t>(hi--)]);
+            else order.push_back(sorted[static_cast<size_t>(lo++)]);
+            take_hi = !take_hi;
+        }
+    }
 
     data_.resize(static_cast<size_t>(base + n) * dim_);
     levels_of_node_.resize(static_cast<size_t>(base + n));
