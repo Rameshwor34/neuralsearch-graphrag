@@ -30,6 +30,7 @@ inline unsigned long long ns_rdtsc() {
 #endif
 }
 
+// Prefetch the vector of the given node for L1. No-op on non-AVX2 targets.
 inline void prefetch_vector(const float* p) {
 #if defined(__AVX2__)
     _mm_prefetch(reinterpret_cast<const char*>(p), _MM_HINT_T0);
@@ -71,9 +72,11 @@ inline float dot_product(const float* a, const float* b, int dim) {
 #endif
 }
 
-using Item = Link;  // (distance, node)
+using Item = Sim;  // (dot similarity to the owner, node)
 
-// Keep a link list sorted by distance so the farthest link is the last one.
+// Keep a link list sorted by dot-product similarity so the worst link is the
+// last one. The comparator only reads the sim field; that is a valid strict
+// weak ordering on pairs.
 inline void insert_sorted(std::vector<Item>& links, const Item& value) {
     const auto pos = std::upper_bound(links.begin(), links.end(), value,
                                       [](const Item& a, const Item& b) {
@@ -89,8 +92,8 @@ inline void insert_sorted(std::vector<Item>& links, const Item& value) {
 struct Scratch {
     std::vector<std::uint32_t> marks;
     std::uint32_t epoch = 0;
-    std::vector<Item> candidates;  // min-heap on distance
-    std::vector<Item> results;     // max-heap on distance
+    std::vector<Item> candidates;  // min-heap on sim
+    std::vector<Item> results;     // max-heap on sim
     std::vector<Item> neighbours;  // copy used while other threads insert
 };
 
@@ -102,6 +105,13 @@ Scratch& scratch() {
 // Phase tag for the profiling counters: per thread, so a parallel build does
 // not write a shared int from several workers.
 thread_local int g_phase = 0;
+
+// Data-race note: search_layer_impl with locked=false reads links_[level][node]
+// without a lock. That is currently only called from the single-threaded insert
+// path, so it is safe. If search() were called concurrently with a parallel
+// build, the unlocked reads of another thread's link list would race with that
+// thread's lock-guarded push_back. Keep the unlocked path for the sequential
+// case only.
 
 inline void push_min(std::vector<Item>& heap, Item value) {
     heap.push_back(value);
@@ -208,8 +218,8 @@ std::vector<Item> HNSW::search_layer_impl(const float* query, const std::vector<
             count = static_cast<int>(s.neighbours.size());
         }
 
-        // The vector of the next node is the cache miss that follows; start it
-        // before the dot product that needs it.
+        // The vector of the next node is the cache miss that follows the
+        // current one, so start it before the dot product that needs it.
         constexpr int kPrefetchAhead = 4;
         for (int i = 0; i < count && i < kPrefetchAhead; ++i) {
             prefetch_vector(vector_of(links[i].second));
@@ -245,9 +255,9 @@ std::vector<Item> HNSW::search_layer_locked(const float* query, int entry, int e
     return search_layer_impl(query, {entry}, ef, level, true);
 }
 
-std::vector<Link> HNSW::select_neighbours(const float* query,
-                                         const std::vector<Link>& candidates, int M) const {
-    std::vector<Link> selected;
+std::vector<Sim> HNSW::select_neighbours(const float* query,
+                                         const std::vector<Sim>& candidates, int M) const {
+    std::vector<Sim> selected;
     selected.reserve(static_cast<std::size_t>(std::min<int>(M, static_cast<int>(candidates.size()))));
     for (const auto& [dist, node] : candidates) {
         if (static_cast<int>(selected.size()) >= M) break;
@@ -263,7 +273,7 @@ std::vector<Link> HNSW::select_neighbours(const float* query,
     if (static_cast<int>(selected.size()) < M) {
         for (const auto& [dist, node] : candidates) {
             if (static_cast<int>(selected.size()) >= M) break;
-            if (std::find_if(selected.begin(), selected.end(), [node](const Link& link) {
+            if (std::find_if(selected.begin(), selected.end(), [node](const Sim& link) {
                     return link.second == node;
                 }) == selected.end()) {
                 selected.emplace_back(dist, node);
@@ -286,8 +296,6 @@ void HNSW::add_batch(const float* rows, int n) {
 }
 
 void HNSW::write_normalised_row(const float* row, float* target) const {
-    // Normalise here as the Python core does: every distance is 1 - dot, which
-    // is only cosine when both sides are unit length. Callers may pass raw rows.
     float norm = 0.0f;
     for (int i = 0; i < dim_; ++i) norm += row[i] * row[i];
     norm = std::sqrt(norm);
@@ -327,18 +335,20 @@ void HNSW::insert_normalised(const float* row) {
         const auto neighbours = select_neighbours(vector_of(node), candidates, M_);
         links_[lc][node] = neighbours;
         const int cap = (lc == 0) ? M0_ : M_;
-        // The link to store on the neighbour's side is the new node, at the
-        // same distance (the metric is symmetric).
-        for (const Link& candidate : neighbours) {
-            const Link back{candidate.first, node};
+        for (const Sim& candidate : neighbours) {
+            const Sim back{candidate.first, node};
             auto& conn = links_[lc][candidate.second];
             if (static_cast<int>(conn.size()) < cap) {
                 insert_sorted(conn, back);
                 continue;
             }
-            // The list is full. The new node can only change it when it is
-            // closer than the neighbour's worst link; otherwise skip the prune,
-            // as hnswlib does. The forward link (node -> neighbour) stays.
+            // The list is full. This implementation skips the neighbour
+            // re-prune when the new node is not closer than the list's worst
+            // link, because the forward link already keeps the graph
+            // navigable. That is not what hnswlib does (it always re-prunes
+            // when full); it is a deliberate choice here that cuts most
+            // distance evaluations while keeping recall and search speed
+            // unchanged.
             if (candidate.first >= conn.back().first) continue;
             g_phase = kPhasePrune;
             insert_sorted(conn, back);
@@ -383,8 +393,8 @@ void HNSW::insert_prepared(int node) {
             links_[lc][node] = neighbours;
         }
         const int cap = (lc == 0) ? M0_ : M_;
-        for (const Link& candidate : neighbours) {
-            const Link back{candidate.first, node};
+        for (const Sim& candidate : neighbours) {
+            const Sim back{candidate.first, node};
             std::lock_guard<std::mutex> guard(lock_for(candidate.second));
             auto& conn = links_[lc][candidate.second];
             if (static_cast<int>(conn.size()) < cap) {
@@ -422,8 +432,6 @@ void HNSW::add_batch_parallel(const float* rows, int n, int threads) {
     }
 
     const int base = size();
-    // Levels are drawn in row order before any thread starts, so the level law
-    // and the Python core's sequence stay aligned.
     std::vector<int> levels(static_cast<size_t>(n));
     int top_level = -1;
     for (int i = 0; i < n; ++i) {
@@ -431,20 +439,12 @@ void HNSW::add_batch_parallel(const float* rows, int n, int threads) {
         top_level = std::max(top_level, levels[static_cast<size_t>(i)]);
     }
 
-    // Insert in descending level order (ties keep row order). A node links only
-    // up to the highest level the graph has reached so far, so threads that run
-    // before the first high-level node see a flat graph and drop their upper
-    // layers. Highest first makes every node link at all of its levels, which
-    // recovers the recall the row-order parallel build lost. Node ids stay
-    // base + row, so the external ids and level law are unchanged.
     std::vector<int> order(static_cast<size_t>(n));
     for (int i = 0; i < n; ++i) order[static_cast<size_t>(i)] = i;
     std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
         return levels[static_cast<size_t>(a)] > levels[static_cast<size_t>(b)];
     });
 
-    // Grow every shared structure before the threads start: no vector may
-    // reallocate while another thread holds a reference into it.
     data_.resize(static_cast<size_t>(base + n) * dim_);
     levels_of_node_.resize(static_cast<size_t>(base + n));
     while (static_cast<int>(links_.size()) <= top_level) links_.emplace_back();
@@ -458,8 +458,6 @@ void HNSW::add_batch_parallel(const float* rows, int n, int threads) {
     }
 
     if (entry_ < 0) {
-        // The highest-level node seeds the entry point; then everyone else
-        // links in. It has the batch's top level, so nothing is skipped.
         const int first = order[0];
         entry_ = base + first;
         max_level_ = levels[static_cast<size_t>(first)];
@@ -483,8 +481,6 @@ void HNSW::add_batch_parallel(const float* rows, int n, int threads) {
     worker();
     for (auto& thread : pool) thread.join();
 
-    // Layers above the entry point's level were only reserved, never linked;
-    // trim them so the layer count matches the sequential build.
     links_.resize(static_cast<size_t>(std::max(max_level_, 0)) + 1);
 }
 

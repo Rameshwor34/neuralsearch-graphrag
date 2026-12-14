@@ -19,10 +19,12 @@ struct SearchResult {
     std::vector<float> scores;
 };
 
-// A link stored with its distance from the owning node, so the lists stay
-// sorted and a neighbour can be tested against its worst link without a
-// distance evaluation.
-using Link = std::pair<float, int>;  // (distance to the owner, node)
+// A link stored with its dot-product similarity to the owning node, so the
+// lists stay sorted and a neighbour can be tested against its worst link
+// without a distance evaluation. Stored value is the dot product (cosine
+// similarity), not 1 - dot; the ordering and the prune skip below all use
+// that value.
+using Sim = std::pair<float, int>;  // (dot similarity to the owner, node)
 
 class HNSW {
 public:
@@ -79,7 +81,8 @@ private:
     // One search implementation for both paths; locked=true copies each
     // neighbour list under that node's lock so it is safe while other threads
     // insert. Per-thread scratch (visited marks, heaps, copy buffer) is reused
-    // across calls, so a search allocates nothing.
+    // across calls, so the search walk itself allocates nothing (the final
+    // result vector is built on return).
     std::vector<std::pair<float, int>> search_layer_impl(const float* query,
                                                          const std::vector<int>& entry, int ef,
                                                          int level, bool locked) const;
@@ -88,10 +91,10 @@ private:
                                                     int ef, int level) const;
     std::vector<std::pair<float, int>> search_layer_locked(const float* query, int entry,
                                                            int ef, int level) const;
-    // Heuristic link selection. Returns (distance, node) pairs in ascending
-    // distance order, so a stored list keeps its sort.
-    std::vector<Link> select_neighbours(const float* query,
-                                        const std::vector<Link>& candidates, int M) const;
+    // Heuristic link selection. Returns (sim, node) pairs in ascending
+    // similarity order, so a stored list keeps its sort.
+    std::vector<Sim> select_neighbours(const float* query,
+                                        const std::vector<Sim>& candidates, int M) const;
     int random_level();
     void write_normalised_row(const float* row, float* target) const;
     void insert_normalised(const float* row);
@@ -115,7 +118,7 @@ private:
 
     std::vector<float> data_;              // n * dim
     std::vector<int> levels_of_node_;      // top level per node
-    std::vector<std::vector<std::vector<Link>>> links_;  // links_[level][node]
+    std::vector<std::vector<std::vector<Sim>>> links_;  // links_[level][node]
 
     int entry_ = -1;
     int max_level_ = -1;

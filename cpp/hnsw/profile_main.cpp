@@ -50,44 +50,46 @@ double cycles_per_second() {
     return static_cast<double>(c1 - c0) / (now_s() - t0);
 }
 
-// Minimal .npy reader: only the float32 C-order 2-D case is needed here.
-bool load_npy(const std::string& path, std::vector<float>& values, int& rows, int& cols) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return false;
-    char magic[8] = {0};
-    in.read(magic, 6);
-    if (std::strncmp(magic, "\x93NUMPY", 6) != 0) return false;
-    unsigned char version[2] = {0, 0};
-    in.read(reinterpret_cast<char*>(version), 2);
-    std::uint32_t header_len = 0;
-    if (version[0] == 1) {
-        unsigned char len[2] = {0, 0};
-        in.read(reinterpret_cast<char*>(len), 2);
-        header_len = static_cast<std::uint32_t>(len[0]) | (static_cast<std::uint32_t>(len[1]) << 8);
-    } else {
-        in.read(reinterpret_cast<char*>(&header_len), 4);
-    }
-    std::string header(header_len, '\0');
-    in.read(&header[0], static_cast<std::streamsize>(header_len));
-    if (header.find("'<f4'") == std::string::npos) return false;
+    // Minimal .npy reader: only the float32 C-order 2-D case is needed here.
+    bool load_npy(const std::string& path, std::vector<float>& values, int& rows, int& cols) {
+        std::ifstream in(path, std::ios::binary);
+        if (!in) return false;
+        char magic[8] = {0};
+        in.read(magic, 6);
+        if (std::strncmp(magic, "\x93NUMPY", 6) != 0) return false;
+        unsigned char version[2] = {0, 0};
+        in.read(reinterpret_cast<char*>(version), 2);
+        std::uint32_t header_len = 0;
+        if (version[0] == 1) {
+            unsigned char len[2] = {0, 0};
+            in.read(reinterpret_cast<char*>(len), 2);
+            header_len = static_cast<std::uint32_t>(len[0]) | (static_cast<std::uint32_t>(len[1]) << 8);
+        } else {
+            in.read(reinterpret_cast<char*>(&header_len), 4);
+        }
+        std::string header(header_len, '\0');
+        in.read(&header[0], static_cast<std::streamsize>(header_len));
+        // Reject fortran-order arrays: we only handle C-order here.
+        if (header.find("fortran_order") != std::string::npos) return false;
+        if (header.find("'<f4'") == std::string::npos) return false;
 
-    const std::size_t shape = header.find("'shape':");
-    if (shape == std::string::npos) return false;
-    const std::size_t open = header.find('(', shape);
-    const std::size_t comma = header.find(',', open);
-    const std::size_t close = header.find(')', comma);
-    if (open == std::string::npos || comma == std::string::npos || close == std::string::npos) {
-        return false;
-    }
-    rows = std::atoi(header.substr(open + 1, comma - open - 1).c_str());
-    cols = std::atoi(header.substr(comma + 1, close - comma - 1).c_str());
-    if (rows <= 0 || cols <= 0) return false;
+        const std::size_t shape = header.find("'shape':");
+        if (shape == std::string::npos) return false;
+        const std::size_t open = header.find('(', shape);
+        const std::size_t comma = header.find(',', open);
+        const std::size_t close = header.find(')', comma);
+        if (open == std::string::npos || comma == std::string::npos || close == std::string::npos) {
+            return false;
+        }
+        rows = std::atoi(header.substr(open + 1, comma - open - 1).c_str());
+        cols = std::atoi(header.substr(comma + 1, close - comma - 1).c_str());
+        if (rows <= 0 || cols <= 0) return false;
 
-    values.resize(static_cast<std::size_t>(rows) * static_cast<std::size_t>(cols));
-    in.read(reinterpret_cast<char*>(values.data()),
-            static_cast<std::streamsize>(values.size() * sizeof(float)));
-    return static_cast<bool>(in);
-}
+        values.resize(static_cast<std::size_t>(rows) * static_cast<std::size_t>(cols));
+        in.read(reinterpret_cast<char*>(values.data()),
+                static_cast<std::streamsize>(values.size() * sizeof(float)));
+        return static_cast<bool>(in);
+    }
 
 }  // namespace
 
