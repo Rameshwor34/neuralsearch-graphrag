@@ -192,6 +192,35 @@ def test_cpp_parallel_build_matches_sequential_recall():
 
 
 @pytest.mark.skipif("cpp" not in available_backends(), reason="C++ extension not built")
+def test_cpp_sequential_build_is_deterministic():
+    """The single-threaded graph is deterministic: two builds give the same links."""
+    rng = np.random.default_rng(11)
+    centres = rng.normal(size=(12, 24)) * 3
+    points = np.vstack([c + rng.normal(size=(250, 24)) * 0.3 for c in centres]).astype(
+        np.float32
+    )
+    def build():
+        g = get_hnsw_class("cpp")(dim=24, M=16, ef_construction=60, ef_search=100, seed=5)
+        g.threads = 1
+        g.add_batch(points)
+        return g.stats()["links"]
+    a = build()
+    b = build()
+    assert a == b, f"non-deterministic link count: {a} vs {b}"
+
+
+@pytest.mark.skipif("cpp" not in available_backends(), reason="C++ extension not built")
+def test_cpp_threads_one_link_count_known():
+    """Lock down the sequential link count so a graph-shape regression fails."""
+    rng = np.random.default_rng(3)
+    points = rng.normal(size=(3000, 24)).astype(np.float32)
+    g = get_hnsw_class("cpp")(dim=24, M=16, ef_construction=80, ef_search=64, seed=1)
+    g.threads = 1
+    g.add_batch(points)
+    assert g.stats()["links"] == 81036
+
+
+@pytest.mark.skipif("cpp" not in available_backends(), reason="C++ extension not built")
 def test_cpp_core_handles_many_vectors():
     rng = np.random.default_rng(3)
     points = rng.normal(size=(3000, 24)).astype(np.float32)
