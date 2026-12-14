@@ -48,6 +48,12 @@ A paired bootstrap on the same queries gives +0.114 citation precision for the
 top-passage rule over the old spread selection (95 % CI +0.082 to +0.148, 83 wins,
 21 losses). Dev/test split and refusal causes: `docs/EVALUATION.md`.
 
+Word-form test (`results/scifact/coverage_stemming.json`): the Snowball English
+stemmer would answer 16 of the 36 refusals and lift mean coverage from 0.6975 to
+0.7648, but answered citation precision falls from 0.625 to 0.606 (newly
+answered queries average 0.3125; held-out test half 0.6316 to 0.6286). The
+whole-word matcher stays unchanged; see `docs/EVALUATION.md` section 8.
+
 ShopAssist catalogue (240 products, 240 queries): Chroma default equivalent
 0.3743 nDCG@10 at 389 ms p95; best replacement 0.4061 at 2367 ms p95; BM25 alone
 0.4039 at 3.4 ms.

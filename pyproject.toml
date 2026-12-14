@@ -34,6 +34,7 @@ dev = [
     "ruff>=0.5",
     "mypy>=1.10",
     "rank_bm25>=0.2.2",
+    "snowballstemmer>=2.2",
     "matplotlib>=3.8",
     "pandas>=2.2",
     "beir>=2.0; platform_system != 'Windows'",

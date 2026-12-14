@@ -2,14 +2,16 @@
 
 What the answer layer is scored on, how each number is computed, and what the
 numbers do **not** say. Every figure here comes from
-`results/scifact/answer_eval.json` (the official run) and
-`results/scifact/answer_eval_split.json` (the analysis run).
+`results/scifact/answer_eval.json` (the official run),
+`results/scifact/answer_eval_split.json` (the analysis run) and
+`results/scifact/coverage_stemming.json` (the word-form test).
 
 Reproduce:
 
 ```bash
 python benchmarks/evaluate_answers.py --dataset scifact --queries 300 --mode hybrid
 python benchmarks/analyse_answers.py  --dataset scifact --queries 300 --mode hybrid
+python benchmarks/evaluate_stemming.py --dataset scifact --queries 300 --mode hybrid
 ```
 
 ## 1. What the judgments can settle
@@ -152,22 +154,35 @@ Coverage compares whole words, so `reduce` does not match `reduces`. This is a
 measured limitation, not a fixed bug: the writer and the threshold stay frozen as
 requested, and any change here needs a fresh evaluation on unseen queries.
 
-Size of the gap on SciFact:
+Size of the gap on SciFact (300 queries):
 
-| | |
-|---|---|
-| mean coverage, whole-word | 0.6975 |
-| mean coverage, six-character prefix match | 0.7698 |
-| refusals that reach 0.5 on prefix match | 17 of 36 (47 %) |
+| matcher | mean coverage | refusals | citation precision (answered) | citation precision (all queries) |
+|---|---|---|---|---|
+| whole-word (current) | 0.6975 | 36 | 0.625 | 0.550 |
+| six-character prefix | 0.7698 | 19 | not measured | not measured |
+| Snowball English stemmer | 0.7648 | 21 | 0.606 | 0.563 |
 
-The prefix match is a loose stand-in for light stemming and an upper bound on the
-effect. It is not used by the service. The visible case is the demo UI's default
-question: *"does aspirin reduce the risk of heart attack"* is refused at 40 %
-coverage because the evidence says "reduces".
+The prefix row is a loose stand-in and an upper bound on the coverage effect; it
+is not used by the service and was not run through the full answer eval.
+`benchmarks/evaluate_stemming.py` runs the real test: it replays the same
+queries and evidence with the standard English Snowball stemmer on both sides of
+the coverage comparison and reuses the dev/test split from
+`results/scifact/answer_eval_split.json` (`results/scifact/coverage_stemming.json`).
 
-The gap also explains why a user sees coverage that looks high next to a refusal:
-the 36 refused queries average 0.365 coverage, but 17 of them sit just under the
-line on exact word forms only.
+Stemming would answer 16 of the 36 refusals (44 %) and lift mean coverage by
+0.067. It also lowers citation precision on answered queries from 0.625 to 0.606,
+because the 16 newly answered queries average 0.3125 citation precision: only 7
+of them have a judged-relevant document in the evidence, 11 cite no relevant
+passage, and 5 cite one. On the held-out test half the paired all-query
+difference is +0.027 (95 % CI +0.007 to +0.053), but answered precision there
+slips from 0.6316 to 0.6286.
+
+The pre-stated rule was fewer refusals with no fall in citation precision, so the
+matcher stays whole-word. The visible cost stays: the demo UI's default question,
+*"does aspirin reduce the risk of heart attack"*, is refused at 40 % coverage
+because the evidence says "reduces". The gap also explains why a user sees
+coverage that looks high next to a refusal: the 36 refused queries average 0.365
+coverage, but 17 of them sit just under the line on exact word forms only.
 
 ## 9. Limits
 

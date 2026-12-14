@@ -42,15 +42,17 @@ judge), then report answer accuracy next to citation precision. Do not claim
 improvement before this exists. Definitions and the refusal analysis are in
 `docs/EVALUATION.md`.
 
-## 2b. Coverage word forms — measured, not fixed
+## 2b. Coverage word forms — measured, stemming not shipped
 
-Coverage compares whole words, so "reduces" does not match "reduce". On SciFact
-this rejects 17 of 36 refusals that a six-character prefix match would keep
-(`docs/EVALUATION.md` section 8). The writer and the 0.5 threshold stay frozen
-for now. Work: light stemming in `content_terms`, then re-run
-`benchmarks/analyse_answers.py` on a query split that was not used to pick the
-change. Success: fewer refusals without a fall in citation precision on unseen
-queries. Do not ship it on the basis of the prefix upper bound.
+Coverage compares whole words, so "reduces" does not match "reduce".
+`benchmarks/evaluate_stemming.py` tested the Snowball English stemmer on the
+existing dev/test split (`results/scifact/coverage_stemming.json`). Stemming
+would answer 16 of 36 refusals, but those newly answered queries average 0.3125
+citation precision and answered precision falls from 0.625 to 0.606 (test half
+0.6316 to 0.6286). That misses the success rule ("fewer refusals without a fall
+in citation precision"), so the whole-word matcher and 0.5 threshold stay as
+they are. Details are in `docs/EVALUATION.md` section 8. Revisit only with a
+better term matcher or answer writer, and validate on a fresh held-out split.
 
 ## 3. FiQA dense and hybrid — blocked on hardware
 
