@@ -210,6 +210,28 @@ traversal adds 0.2 points at SF@10 (0.934 vs 0.932) and 0.8 points of Recall@100
 (0.9960 vs 0.9880): it mostly adds candidates at depth, not at the top. That is
 the honest result on a corpus this small.
 
+### Query-type routing (results/query_routing.json)
+
+`RouterRetriever` searches hybrid once and calls graph expansion only when the
+top-2 hybrid scores are within 2 % of the top score. The three modes ran
+interleaved on the same queries in one run per dataset:
+
+| Dataset | Config | nDCG@10 | Recall@100 | mean (ms) | p95 (ms) | graph routed |
+|---|---|---|---|---|---|---|
+| SciFact | hybrid-rrf | 0.7009 | 0.9617 | 214.0 | 455.4 | 0.00% |
+| SciFact | graph-hybrid-ppr | 0.7028 | 0.9617 | 406.8 | 722.0 | 100.00% |
+| SciFact | router-relative-margin | 0.7048 | 0.9617 | 283.2 | 625.0 | 34.67% |
+| HotpotQA-mini | hybrid-rrf | 0.8259 | 0.9880 | 153.2 | 330.3 | 0.00% |
+| HotpotQA-mini | graph-hybrid-ppr | 0.8273 | 0.9960 | 261.5 | 400.0 | 100.00% |
+| HotpotQA-mini | router-relative-margin | 0.8294 | 0.9920 | 205.5 | 379.7 | 49.60% |
+
+The router beats both fixed modes on nDCG@10 while cutting the graph work to
+about a third of SciFact queries and half of HotpotQA queries; the latency
+numbers are only comparable within this run. Thresholds from 0.002 to 0.05 all
+beat always-graph nDCG@10 on both sets. The gains are small and these are proxy
+sets for single-hop and multi-hop, so the router is shipped as a module
+(`neuralsearch.hybrid.router.RouterRetriever`), not as a default API mode.
+
 ### Answers: citation precision on SciFact (300 queries, hybrid mode)
 
 BEIR has relevance judgments, not reference answers, so the answer layer is

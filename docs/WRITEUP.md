@@ -182,6 +182,18 @@ worth its 12 s build and 15 ms query overhead when the answer must be assembled
 from facts that share only an entity across a much larger corpus; this subset is
 too small to show that.
 
+Because graph expansion costs an order of magnitude more than hybrid search, a
+router (`neuralsearch.hybrid.router.RouterRetriever`) pays for it only when the
+top-2 hybrid scores are within 2 % of the top score. In an interleaved same-run
+evaluation (`results/query_routing.json`) the router scored 0.7048 nDCG@10 on
+SciFact against 0.7028 for always-graph and 0.7009 for hybrid, routed 34.67 % of
+queries to graph, and averaged 283.2 ms against 406.8 ms for always-graph. On
+HotpotQA-mini it scored 0.8294 against 0.8273 and 0.8259, routed 49.60 %, reached
+SF@10 0.936 against 0.934 and 0.932, and averaged 205.5 ms against 261.5 ms.
+Thresholds from 0.002 to 0.05 all beat always-graph nDCG@10 on both sets; the
+per-query gains are small and these sets stand in for single-hop and multi-hop,
+so the router is a module rather than a default mode.
+
 ### 4.6 Answers: citations first, prose second
 
 The answer layer is deliberately boring. Retrieval returns passages; the builder
@@ -280,7 +292,5 @@ module had never been built.
 * Faithfulness evaluation on a set with reference answers; only citation
   precision could be measured with BEIR judgments.
 * A learned sparse retriever (SPLADE-style) as a fourth fusion member.
-* Query-type routing between single-hop and multi-hop modes, learned from query
-  features rather than chosen by the caller.
 * Late-interaction reranking (ColBERT-style) between the bi-encoder and the
   cross-encoder, where the cost curve has room.

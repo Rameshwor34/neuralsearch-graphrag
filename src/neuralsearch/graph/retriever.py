@@ -94,14 +94,18 @@ class GraphRetriever:
         passages.sort(key=lambda kv: -kv[1])
         return passages
 
-    def search(self, query: str, k: int = 100) -> list[tuple[str, float]]:
-        seeds = self.base.search(query, k=max(self.seed_k, k))
+    def expand(self, seeds: list[tuple[str, float]], k: int = 100) -> list[tuple[str, float]]:
+        """Fuse a seed ranking with the graph walk from those seeds."""
         graph_rank = self._graph_ranking(seeds)
         if not graph_rank:
             return seeds[:k]
         return reciprocal_rank_fusion(
             [seeds, graph_rank], k=self.k_rrf, weights=[1.0, self.weight], top_k=k
         )
+
+    def search(self, query: str, k: int = 100) -> list[tuple[str, float]]:
+        seeds = self.base.search(query, k=max(self.seed_k, k))
+        return self.expand(seeds, k=k)
 
     # ----------------------------------------------------------------- explain
     def bridging_path(

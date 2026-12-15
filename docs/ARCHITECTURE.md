@@ -40,6 +40,7 @@ tests all speak it, so a new mode is a new class, not a new code path.
 | `hnsw/selector.py` | picks the C++ extension when importable, else Python |
 | `hybrid/rrf.py` | reciprocal rank fusion and weighted score fusion |
 | `hybrid/retriever.py` | runs both sides to a depth, fuses, truncates |
+| `hybrid/router.py` | seeds once; expands through the graph only when the top-2 hybrid scores are near-tied |
 | `rerank/cross_encoder.py` | MiniLM cross-encoder wrapper, batched, device aware |
 | `rerank/retriever.py` | reranks the top `depth` of a base ranking |
 | `graph/entities.py` | spaCy NER / noun chunks / capitalised phrases, noise filter |

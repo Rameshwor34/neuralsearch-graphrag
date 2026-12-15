@@ -1,0 +1,433 @@
+{
+  "datasets": [
+    {
+      "dataset": "scifact",
+      "documents": 5183,
+      "queries": 300,
+      "hops": 2,
+      "margin_threshold": 0.02,
+      "extractor": {
+        "extractor": "spacy-blank",
+        "model": "en_core_web_sm",
+        "noun_chunks": true
+      },
+      "records": [
+        {
+          "config": "hybrid-rrf",
+          "metrics": {
+            "nDCG@10": 0.7009,
+            "Recall@10": 0.8212,
+            "MRR@10": 0.6657,
+            "nDCG@100": 0.7322,
+            "Recall@100": 0.9617,
+            "MRR@100": 0.6713,
+            "P@10": 0.0923,
+            "queries": 300.0
+          },
+          "supporting_fact_recall": {
+            "@2": 0.6729,
+            "@5": 0.7595,
+            "@10": 0.8212
+          },
+          "latency": {
+            "mean_ms": 213.989,
+            "p50_ms": 214.47,
+            "p95_ms": 455.428,
+            "p99_ms": 895.401,
+            "qps": 4.67
+          },
+          "graph_routed": 0,
+          "graph_fraction": 0.0
+        },
+        {
+          "config": "graph-hybrid-ppr",
+          "metrics": {
+            "nDCG@10": 0.7028,
+            "Recall@10": 0.8176,
+            "MRR@10": 0.6697,
+            "nDCG@100": 0.7353,
+            "Recall@100": 0.9617,
+            "MRR@100": 0.6756,
+            "P@10": 0.092,
+            "queries": 300.0
+          },
+          "supporting_fact_recall": {
+            "@2": 0.6729,
+            "@5": 0.7655,
+            "@10": 0.8176
+          },
+          "latency": {
+            "mean_ms": 406.848,
+            "p50_ms": 445.028,
+            "p95_ms": 721.986,
+            "p99_ms": 1027.252,
+            "qps": 2.46
+          },
+          "graph_routed": 300,
+          "graph_fraction": 1.0
+        },
+        {
+          "config": "router-relative-margin",
+          "metrics": {
+            "nDCG@10": 0.7048,
+            "Recall@10": 0.8221,
+            "MRR@10": 0.6705,
+            "nDCG@100": 0.7357,
+            "Recall@100": 0.9617,
+            "MRR@100": 0.6761,
+            "P@10": 0.0927,
+            "queries": 300.0
+          },
+          "supporting_fact_recall": {
+            "@2": 0.6729,
+            "@5": 0.7655,
+            "@10": 0.8221
+          },
+          "latency": {
+            "mean_ms": 283.233,
+            "p50_ms": 251.918,
+            "p95_ms": 625.033,
+            "p99_ms": 1005.001,
+            "qps": 3.53
+          },
+          "graph_routed": 104,
+          "graph_fraction": 0.3467
+        }
+      ],
+      "sensitivity": [
+        {
+          "margin_threshold": 0.0,
+          "graph_routed": 0,
+          "graph_fraction": 0.0,
+          "nDCG@10": 0.7009,
+          "Recall@100": 0.9617,
+          "SF@10": 0.8212
+        },
+        {
+          "margin_threshold": 0.002,
+          "graph_routed": 25,
+          "graph_fraction": 0.0833,
+          "nDCG@10": 0.7051,
+          "Recall@100": 0.9617,
+          "SF@10": 0.8221
+        },
+        {
+          "margin_threshold": 0.005,
+          "graph_routed": 26,
+          "graph_fraction": 0.0867,
+          "nDCG@10": 0.7051,
+          "Recall@100": 0.9617,
+          "SF@10": 0.8221
+        },
+        {
+          "margin_threshold": 0.01,
+          "graph_routed": 58,
+          "graph_fraction": 0.1933,
+          "nDCG@10": 0.7047,
+          "Recall@100": 0.9617,
+          "SF@10": 0.8221
+        },
+        {
+          "margin_threshold": 0.015,
+          "graph_routed": 64,
+          "graph_fraction": 0.2133,
+          "nDCG@10": 0.7047,
+          "Recall@100": 0.9617,
+          "SF@10": 0.8221
+        },
+        {
+          "margin_threshold": 0.02,
+          "graph_routed": 104,
+          "graph_fraction": 0.3467,
+          "nDCG@10": 0.7048,
+          "Recall@100": 0.9617,
+          "SF@10": 0.8221
+        },
+        {
+          "margin_threshold": 0.025,
+          "graph_routed": 149,
+          "graph_fraction": 0.4967,
+          "nDCG@10": 0.7039,
+          "Recall@100": 0.9617,
+          "SF@10": 0.8209
+        },
+        {
+          "margin_threshold": 0.03,
+          "graph_routed": 151,
+          "graph_fraction": 0.5033,
+          "nDCG@10": 0.7039,
+          "Recall@100": 0.9617,
+          "SF@10": 0.8209
+        },
+        {
+          "margin_threshold": 0.04,
+          "graph_routed": 198,
+          "graph_fraction": 0.66,
+          "nDCG@10": 0.7038,
+          "Recall@100": 0.9617,
+          "SF@10": 0.8209
+        },
+        {
+          "margin_threshold": 0.05,
+          "graph_routed": 214,
+          "graph_fraction": 0.7133,
+          "nDCG@10": 0.7038,
+          "Recall@100": 0.9617,
+          "SF@10": 0.8209
+        },
+        {
+          "margin_threshold": 0.07,
+          "graph_routed": 240,
+          "graph_fraction": 0.8,
+          "nDCG@10": 0.7028,
+          "Recall@100": 0.9617,
+          "SF@10": 0.8176
+        },
+        {
+          "margin_threshold": 0.1,
+          "graph_routed": 270,
+          "graph_fraction": 0.9,
+          "nDCG@10": 0.7028,
+          "Recall@100": 0.9617,
+          "SF@10": 0.8176
+        },
+        {
+          "margin_threshold": 1.0,
+          "graph_routed": 300,
+          "graph_fraction": 1.0,
+          "nDCG@10": 0.7028,
+          "Recall@100": 0.9617,
+          "SF@10": 0.8176
+        }
+      ],
+      "feature_correlation_with_graph_delta": {
+        "relative_margin": -0.0606,
+        "tokens": -0.1117,
+        "entities": -0.0913,
+        "is_question": 0.0
+      }
+    },
+    {
+      "dataset": "hotpotqa-mini",
+      "documents": 2477,
+      "queries": 250,
+      "hops": 2,
+      "margin_threshold": 0.02,
+      "extractor": {
+        "extractor": "spacy-blank",
+        "model": "en_core_web_sm",
+        "noun_chunks": true
+      },
+      "records": [
+        {
+          "config": "hybrid-rrf",
+          "metrics": {
+            "nDCG@10": 0.8259,
+            "Recall@10": 0.932,
+            "MRR@10": 0.8931,
+            "nDCG@100": 0.8415,
+            "Recall@100": 0.988,
+            "MRR@100": 0.8931,
+            "P@10": 0.1864,
+            "queries": 250.0
+          },
+          "supporting_fact_recall": {
+            "@2": 0.626,
+            "@5": 0.842,
+            "@10": 0.932
+          },
+          "latency": {
+            "mean_ms": 153.245,
+            "p50_ms": 114.802,
+            "p95_ms": 330.29,
+            "p99_ms": 428.177,
+            "qps": 6.53
+          },
+          "graph_routed": 0,
+          "graph_fraction": 0.0
+        },
+        {
+          "config": "graph-hybrid-ppr",
+          "metrics": {
+            "nDCG@10": 0.8273,
+            "Recall@10": 0.934,
+            "MRR@10": 0.8987,
+            "nDCG@100": 0.8444,
+            "Recall@100": 0.996,
+            "MRR@100": 0.8987,
+            "P@10": 0.1868,
+            "queries": 250.0
+          },
+          "supporting_fact_recall": {
+            "@2": 0.626,
+            "@5": 0.838,
+            "@10": 0.934
+          },
+          "latency": {
+            "mean_ms": 261.493,
+            "p50_ms": 227.44,
+            "p95_ms": 400.034,
+            "p99_ms": 655.563,
+            "qps": 3.82
+          },
+          "graph_routed": 250,
+          "graph_fraction": 1.0
+        },
+        {
+          "config": "router-relative-margin",
+          "metrics": {
+            "nDCG@10": 0.8294,
+            "Recall@10": 0.936,
+            "MRR@10": 0.8988,
+            "nDCG@100": 0.8445,
+            "Recall@100": 0.992,
+            "MRR@100": 0.8988,
+            "P@10": 0.1872,
+            "queries": 250.0
+          },
+          "supporting_fact_recall": {
+            "@2": 0.626,
+            "@5": 0.844,
+            "@10": 0.936
+          },
+          "latency": {
+            "mean_ms": 205.473,
+            "p50_ms": 209.179,
+            "p95_ms": 379.691,
+            "p99_ms": 588.439,
+            "qps": 4.87
+          },
+          "graph_routed": 124,
+          "graph_fraction": 0.496
+        }
+      ],
+      "sensitivity": [
+        {
+          "margin_threshold": 0.0,
+          "graph_routed": 0,
+          "graph_fraction": 0.0,
+          "nDCG@10": 0.8259,
+          "Recall@100": 0.988,
+          "SF@10": 0.932
+        },
+        {
+          "margin_threshold": 0.002,
+          "graph_routed": 26,
+          "graph_fraction": 0.104,
+          "nDCG@10": 0.829,
+          "Recall@100": 0.99,
+          "SF@10": 0.934
+        },
+        {
+          "margin_threshold": 0.005,
+          "graph_routed": 27,
+          "graph_fraction": 0.108,
+          "nDCG@10": 0.829,
+          "Recall@100": 0.99,
+          "SF@10": 0.934
+        },
+        {
+          "margin_threshold": 0.01,
+          "graph_routed": 50,
+          "graph_fraction": 0.2,
+          "nDCG@10": 0.8289,
+          "Recall@100": 0.99,
+          "SF@10": 0.934
+        },
+        {
+          "margin_threshold": 0.015,
+          "graph_routed": 55,
+          "graph_fraction": 0.22,
+          "nDCG@10": 0.8289,
+          "Recall@100": 0.99,
+          "SF@10": 0.934
+        },
+        {
+          "margin_threshold": 0.02,
+          "graph_routed": 124,
+          "graph_fraction": 0.496,
+          "nDCG@10": 0.8294,
+          "Recall@100": 0.992,
+          "SF@10": 0.936
+        },
+        {
+          "margin_threshold": 0.025,
+          "graph_routed": 176,
+          "graph_fraction": 0.704,
+          "nDCG@10": 0.8286,
+          "Recall@100": 0.992,
+          "SF@10": 0.936
+        },
+        {
+          "margin_threshold": 0.03,
+          "graph_routed": 177,
+          "graph_fraction": 0.708,
+          "nDCG@10": 0.8286,
+          "Recall@100": 0.992,
+          "SF@10": 0.936
+        },
+        {
+          "margin_threshold": 0.04,
+          "graph_routed": 228,
+          "graph_fraction": 0.912,
+          "nDCG@10": 0.8276,
+          "Recall@100": 0.994,
+          "SF@10": 0.934
+        },
+        {
+          "margin_threshold": 0.05,
+          "graph_routed": 233,
+          "graph_fraction": 0.932,
+          "nDCG@10": 0.8275,
+          "Recall@100": 0.994,
+          "SF@10": 0.934
+        },
+        {
+          "margin_threshold": 0.07,
+          "graph_routed": 245,
+          "graph_fraction": 0.98,
+          "nDCG@10": 0.8273,
+          "Recall@100": 0.996,
+          "SF@10": 0.934
+        },
+        {
+          "margin_threshold": 0.1,
+          "graph_routed": 247,
+          "graph_fraction": 0.988,
+          "nDCG@10": 0.8273,
+          "Recall@100": 0.996,
+          "SF@10": 0.934
+        },
+        {
+          "margin_threshold": 1.0,
+          "graph_routed": 250,
+          "graph_fraction": 1.0,
+          "nDCG@10": 0.8273,
+          "Recall@100": 0.996,
+          "SF@10": 0.934
+        }
+      ],
+      "feature_correlation_with_graph_delta": {
+        "relative_margin": -0.1187,
+        "tokens": 0.0242,
+        "entities": 0.0509,
+        "is_question": 0.0022
+      }
+    }
+  ],
+  "provenance": {
+    "git_sha": "0ea36192a70c9510ce3b56662ef5527e3822c98e",
+    "git_dirty": true,
+    "timestamp": "2026-12-15T16:05:28+00:00",
+    "hardware": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+      "cpu_count": 20,
+      "python": "3.12.10",
+      "torch": "2.15.0+cpu",
+      "cuda_available": false
+    },
+    "command": "benchmarks/evaluate_routing.py --datasets scifact,hotpotqa-mini",
+    "seed": 42
+  }
+}

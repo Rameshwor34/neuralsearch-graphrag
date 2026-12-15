@@ -268,6 +268,32 @@ therefore defaults to `blank` and accepts an `extractor=` override
 model. The recorded SciFact graph numbers stay reproducible with or without the
 model installed.
 
+## Query-type routing (2026-12-15)
+
+`RouterRetriever` (`neuralsearch.hybrid.router`) searches hybrid once and pays
+for graph expansion only when the top-2 hybrid scores are within 2 % of the top
+score (`results/query_routing.json`, `benchmarks/evaluate_routing.py`). The three
+modes ran interleaved over the same queries with one retriever per mode so each
+paid its own query encoding; latency columns below are from that run only.
+
+| Dataset | Config | nDCG@10 | Recall@100 | mean (ms) | p95 (ms) | graph routed |
+|---|---|---|---|---|---|---|
+| SciFact | hybrid-rrf | 0.7009 | 0.9617 | 214.0 | 455.4 | 0.00% |
+| SciFact | graph-hybrid-ppr | 0.7028 | 0.9617 | 406.8 | 722.0 | 100.00% |
+| SciFact | router-relative-margin | 0.7048 | 0.9617 | 283.2 | 625.0 | 34.67% |
+| HotpotQA-mini | hybrid-rrf | 0.8259 | 0.9880 | 153.2 | 330.3 | 0.00% |
+| HotpotQA-mini | graph-hybrid-ppr | 0.8273 | 0.9960 | 261.5 | 400.0 | 100.00% |
+| HotpotQA-mini | router-relative-margin | 0.8294 | 0.9920 | 205.5 | 379.7 | 49.60% |
+
+On HotpotQA the router also reaches SF@10 0.936 against 0.932 for hybrid and
+0.934 for graph. The threshold is not a knife edge: values from 0.002 to 0.05
+all beat always-graph nDCG@10 on both sets while routing 8–93 % of queries.
+Question-word, token-count and entity-count features barely correlated with the
+per-query graph nDCG delta (|r| <= 0.12); the relative margin was the only signal
+that survived the check. The absolute gains are small and these are proxy sets
+for single-hop and multi-hop, so the router is a measured module, not a default
+mode.
+
 ## Negative results, recorded on purpose
 
 1. Hybrid RRF loses nDCG@10 against dense alone on SciFact (0.7009 vs 0.7127)

@@ -73,12 +73,19 @@ unchanged at 0.9617. At that throughput a 57,638-passage FiQA graph would take
 about 1.9 hours for a +0.001 nDCG move on the only measured corpus, so it is not
 built. Revisit only with a faster or visibly better extractor.
 
-## 5. Query-type routing
+## 5. Query-type routing — done, relative-margin router
 
-The graph helps multi-hop questions and costs 9x latency on single-hop ones.
-Work: a small classifier over query features (question words, entity count,
-retrieval margin) that picks hybrid or graph; evaluate with the two existing sets
-as proxy labels. Success: no nDCG loss on either set at lower mean latency.
+`RouterRetriever` (`neuralsearch.hybrid.router`) searches hybrid once and expands
+through the graph only when the top-2 hybrid scores are within 2 % of the top
+score. On the two proxy sets (`results/query_routing.json`) it beats both
+hybrid and always-graph nDCG@10 at lower mean latency than graph: SciFact 0.7048
+against 0.7009 / 0.7028, routing 34.67 % of queries (283.2 ms vs 406.8 ms);
+HotpotQA-mini 0.8294 against 0.8259 / 0.8273, routing 49.60 % (205.5 ms vs
+261.5 ms). Thresholds from 0.002 to 0.05 all beat always-graph on both sets.
+Question-word, token and entity-count features had near-zero correlation with
+the graph delta, so the shipped policy uses only the retrieval margin. The gains
+are small and the proxy sets cover only two corpora; the router is a module, not
+a default API mode.
 
 ## 6. Learned sparse retrieval (SPLADE-style) as a fourth fusion member
 
