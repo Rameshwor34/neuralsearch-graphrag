@@ -37,6 +37,8 @@ class BenchmarkRunner:
         seed: int = DEFAULT_SEED,
         out_dir: Path | None = None,
         data_dir: Path | None = None,
+        graph_extractor: str = "blank",
+        graph_model: str = "en_core_web_sm",
     ) -> None:
         set_seed(seed)
         self.seed = seed
@@ -46,6 +48,8 @@ class BenchmarkRunner:
         self.device = device
         self.out_dir = Path(out_dir or RESULTS_DIR)
         self.max_docs = max_docs
+        self.graph_extractor = graph_extractor
+        self.graph_model = graph_model
 
         self.doc_ids, self.doc_texts = self.dataset.corpus_texts()
         if max_docs is not None:
@@ -62,7 +66,7 @@ class BenchmarkRunner:
         self._encoder: Encoder | None = None
         self._vectors: np.ndarray | None = None
         self._reranker: Any = None
-        self._graph: Any = None
+        self._graphs: dict[tuple[str, str], Any] = {}
         self.records: list[dict[str, Any]] = []
         self.build_log: list[dict[str, Any]] = []
 
@@ -137,24 +141,49 @@ class BenchmarkRunner:
             label=label,
         )
 
-    def graph(self, base: Retriever, hops: int = 2, label: str = "graph-hybrid-ppr") -> Any:
-        if self._graph is None:
-            from neuralsearch.config import CACHE_DIR
-            from neuralsearch.graph.build import build_graph, load_graph, save_graph
+    def graph(
+        self,
+        base: Retriever,
+        hops: int = 2,
+        label: str = "graph-hybrid-ppr",
+        extractor: str | None = None,
+        model: str | None = None,
+    ) -> Any:
+        """Graph retrieval over a cached entity-passage graph.
 
-            cache = CACHE_DIR / "graphs" / f"{self.name}-{len(self.doc_ids)}.pkl"
-            if cache.exists():
-                self._graph = load_graph(str(cache))
-            else:
-                self._graph = build_graph(self.text_by_id, progress=True)
-                try:
-                    save_graph(self._graph, str(cache))
-                except OSError:  # pragma: no cover - cache is best effort
-                    pass
-            self.build_log.append({"config": "graph", "build_time_s": self._graph.build_time_s})
+        ``extractor`` selects the entity backend (``auto``, ``spacy``, ``blank``
+        or ``regex``) and defaults to the runner's setting, which is ``blank``
+        so recorded graph numbers reproduce whether or not ``en_core_web_sm`` is
+        installed. The cache file is keyed by the resolved backend and model, so
+        switching extractors never silently reuses another graph.
+        """
+        from neuralsearch.config import CACHE_DIR
+        from neuralsearch.graph.build import build_graph, load_graph, save_graph
+        from neuralsearch.graph.entities import EntityExtractor
         from neuralsearch.graph.retriever import GraphRetriever
 
-        return GraphRetriever(self._graph, base=base, hops=hops, label=label)
+        preferred = extractor or self.graph_extractor
+        model_name = model or self.graph_model
+        candidate = EntityExtractor(backend=preferred, model=model_name)
+        loaded = candidate.loaded_backend
+        key = (loaded, model_name)
+        if key not in self._graphs:
+            safe_model = "".join(c if c.isalnum() or c in "-_" else "_" for c in model_name)
+            cache_name = f"{self.name}-{len(self.doc_ids)}-{loaded}-{safe_model}.pkl"
+            cache = CACHE_DIR / "graphs" / cache_name
+            if cache.exists():
+                graph_obj = load_graph(str(cache))
+            else:
+                graph_obj = build_graph(self.text_by_id, extractor=candidate, progress=True)
+                try:
+                    save_graph(graph_obj, str(cache))
+                except OSError:  # pragma: no cover - cache is best effort
+                    pass
+            self._graphs[key] = graph_obj
+            self.build_log.append(
+                {"config": f"graph-{loaded}", "build_time_s": graph_obj.build_time_s}
+            )
+        return GraphRetriever(self._graphs[key], base=base, hops=hops, label=label)
 
     # ------------------------------------------------------------------- runs
     def run(

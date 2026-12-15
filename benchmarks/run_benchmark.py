@@ -32,6 +32,8 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
         device=args.device,
         limit_queries=args.limit_queries,
         max_docs=args.max_docs,
+        graph_extractor=args.graph_extractor,
+        graph_model=args.graph_model,
     )
     print(
         f"  {len(runner.doc_ids)} docs, {len(runner.query_ids)} queries, "
@@ -116,6 +118,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-docs", type=int, default=None)
     parser.add_argument("--skip-ann", action="store_true", help="flat dense index only")
     parser.add_argument("--skip-graph", action="store_true")
+    parser.add_argument(
+        "--graph-extractor",
+        default="blank",
+        choices=["auto", "spacy", "blank", "regex"],
+        help=(
+            "entity backend: blank is the recorded default, auto/spacy use the spaCy "
+            "model when installed, regex skips spaCy"
+        ),
+    )
+    parser.add_argument("--graph-model", default="en_core_web_sm")
     parser.add_argument("--sweep", action="store_true", help="run the recall-vs-QPS sweep")
     parser.add_argument("--sweep-queries", type=int, default=100)
     parser.add_argument("--efs", type=int, nargs="+", default=[10, 20, 40, 80, 160, 320])

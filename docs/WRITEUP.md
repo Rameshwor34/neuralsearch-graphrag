@@ -220,13 +220,18 @@ and, half the time on this corpus, point at a judged-relevant document.
 
 ## 5. Failure cases
 
-* **Entity extraction quality decides everything.** This run used spaCy with the
-  blank English pipeline (`spacy.blank("en")`, no `en_core_web_sm` installed)
-  so entities are capitalised spans and content-word bigrams rather than typed
-  named entities. Every graph number above is from that extractor. A candidate
-  with no real word is dropped ("1996 has", "a1c ha 8160"), which removed the
-  worst table noise from the communities, but "association diabetes" is still
-  not an entity a human would name.
+* **Entity extraction quality decides everything.** The graph numbers above use
+  the default blank English pipeline (`spacy.blank("en")`; without spaCy the
+  regex fallback extracts the same spans), so entities are capitalised spans and
+  content-word bigrams rather than typed named entities. A later check with
+  `en_core_web_sm` installed gave 89,723 entities and 162,775 edges against
+  39,961 and 74,317, moved SciFact nDCG@10 from 0.7028 to 0.7038 with Recall@100
+  unchanged at 0.9617, and took 601 s to build against 23.8 s for blank
+  (`results/scifact/graph_extractor_comparison.json`). That is not enough to
+  change the default or pay for a FiQA build. A candidate with no real word is
+  dropped ("1996 has", "a1c ha 8160"), which removed the worst table noise from
+  the communities, but "association diabetes" is still not an entity a human
+  would name.
 * **Community summaries are extractive by default.** Without a local generator,
   a "summary" is the leading sentences of the community's top passages. It is
   honest, deterministic and free, but it is not the prose summary the GraphRAG

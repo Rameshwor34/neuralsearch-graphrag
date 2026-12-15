@@ -1,0 +1,120 @@
+{
+  "dataset": "scifact",
+  "hops": 2,
+  "model": "en_core_web_sm",
+  "documents": 5183,
+  "queries": 300,
+  "rows": [
+    {
+      "requested_extractor": "regex",
+      "extractor": {
+        "extractor": "regex",
+        "model": "en_core_web_sm",
+        "noun_chunks": true
+      },
+      "passages": 5183,
+      "entities": 39961,
+      "edges": 74317,
+      "avg_degree": 3.29,
+      "dropped_entities": 0,
+      "build_time_s": 4.858,
+      "evaluation_time_s": 167.62,
+      "metrics": {
+        "nDCG@10": 0.7028,
+        "Recall@10": 0.8176,
+        "MRR@10": 0.6697,
+        "nDCG@100": 0.7353,
+        "Recall@100": 0.9617,
+        "MRR@100": 0.6756,
+        "P@10": 0.092,
+        "queries": 300.0
+      },
+      "latency": {
+        "mean_ms": 557.685,
+        "p50_ms": 335.621,
+        "p95_ms": 432.247,
+        "p99_ms": 855.716,
+        "qps": 1.79
+      }
+    },
+    {
+      "requested_extractor": "blank",
+      "extractor": {
+        "extractor": "spacy-blank",
+        "model": "en_core_web_sm",
+        "noun_chunks": true
+      },
+      "passages": 5183,
+      "entities": 39961,
+      "edges": 74317,
+      "avg_degree": 3.29,
+      "dropped_entities": 0,
+      "build_time_s": 23.818,
+      "evaluation_time_s": 74.14,
+      "metrics": {
+        "nDCG@10": 0.7028,
+        "Recall@10": 0.8176,
+        "MRR@10": 0.6697,
+        "nDCG@100": 0.7353,
+        "Recall@100": 0.9617,
+        "MRR@100": 0.6756,
+        "P@10": 0.092,
+        "queries": 300.0
+      },
+      "latency": {
+        "mean_ms": 245.985,
+        "p50_ms": 238.949,
+        "p95_ms": 288.716,
+        "p99_ms": 391.935,
+        "qps": 4.07
+      }
+    },
+    {
+      "requested_extractor": "spacy",
+      "extractor": {
+        "extractor": "spacy",
+        "model": "en_core_web_sm",
+        "noun_chunks": true
+      },
+      "passages": 5183,
+      "entities": 89723,
+      "edges": 162775,
+      "avg_degree": 3.43,
+      "dropped_entities": 0,
+      "build_time_s": 601.136,
+      "evaluation_time_s": 141.12,
+      "metrics": {
+        "nDCG@10": 0.7038,
+        "Recall@10": 0.8201,
+        "MRR@10": 0.6702,
+        "nDCG@100": 0.736,
+        "Recall@100": 0.9617,
+        "MRR@100": 0.6761,
+        "P@10": 0.092,
+        "queries": 300.0
+      },
+      "latency": {
+        "mean_ms": 468.498,
+        "p50_ms": 458.769,
+        "p95_ms": 493.29,
+        "p99_ms": 523.709,
+        "qps": 2.13
+      }
+    }
+  ],
+  "provenance": {
+    "git_sha": "02ce5c4bc1d39c2985a41ccad1c5f7cf222cb048",
+    "git_dirty": true,
+    "timestamp": "2026-12-15T15:37:53+00:00",
+    "hardware": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+      "cpu_count": 20,
+      "python": "3.12.10",
+      "torch": "2.15.0+cpu",
+      "cuda_available": false
+    },
+    "command": "benchmarks/compare_graph_extractors.py --dataset scifact",
+    "seed": 42
+  }
+}

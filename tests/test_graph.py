@@ -33,6 +33,17 @@ def test_regex_extractor_finds_capitalised_phrases():
     assert len(entities) <= 32
 
 
+def test_unknown_extractor_backend_is_rejected():
+    with pytest.raises(ValueError):
+        EntityExtractor(backend="nope")
+
+
+def test_blank_extractor_forces_blank_pipeline():
+    pytest.importorskip("spacy")
+    assert EntityExtractor(backend="blank").loaded_backend == "spacy-blank"
+    assert EntityExtractor(backend="regex").loaded_backend == "regex"
+
+
 def test_numeric_noise_is_not_an_entity():
     extractor = EntityExtractor(backend="regex")
     entities = extractor.extract("In 1996 has 2000 six studies of HbA1c levels and risk.")

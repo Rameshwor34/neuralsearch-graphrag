@@ -150,7 +150,9 @@ Three findings worth stating plainly, because two of them are negative:
 * The graph helps nDCG slightly over hybrid (0.7028 vs 0.7009) at 9x the latency,
   and ties hybrid on Recall@100 (0.9617) after the entity filter described in
   `docs/WRITEUP.md`. On SciFact the graph no longer beats the Recall@100 of the
-  earlier run; the difference is the stricter entity filter.
+  earlier run; the difference is the stricter entity filter. The default blank
+  extractor stays: `en_core_web_sm` adds 0.001 nDCG@10 (0.7038) with the same
+  Recall@100 and is 25x slower to build (`results/scifact/graph_extractor_comparison.json`).
 
 ### FiQA (57,638 documents, 648 test queries)
 

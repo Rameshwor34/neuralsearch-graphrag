@@ -60,12 +60,18 @@ better term matcher or answer writer, and validate on a fresh held-out split.
 on a GPU, cache the `.npy`, then run the same script. The FiQA BM25 row is already
 measured; the table shows the gap instead of an estimate.
 
-## 4. Graph on FiQA — blocked on the extractor
+## 4. Graph on FiQA — measured, not worth building
 
-The blank spaCy pipeline produces noun-phrase entities; a 57k-passage graph with
-them is noisy and slow. Work: install `en_core_web_sm`, add an extractor
-preference to `BenchmarkRunner.graph`, and compare entity counts and graph
-retrieval on SciFact before spending hours on FiQA.
+`en_core_web_sm` is installed and the extractor is selectable
+(`BenchmarkRunner.graph(extractor=...)`, `--graph-extractor` on the CLI; the
+default is `blank` so recorded results do not depend on the model). On SciFact
+(`results/scifact/graph_extractor_comparison.json`) the blank and regex paths
+produce the same graph (39,961 entities, 74,317 edges, 0.7028 nDCG@10). The
+spaCy model extracts 89,723 entities and 162,775 edges, takes 601 s to build
+instead of 23.8 s (regex 4.9 s), and moves nDCG@10 to 0.7038 with Recall@100
+unchanged at 0.9617. At that throughput a 57,638-passage FiQA graph would take
+about 1.9 hours for a +0.001 nDCG move on the only measured corpus, so it is not
+built. Revisit only with a faster or visibly better extractor.
 
 ## 5. Query-type routing
 

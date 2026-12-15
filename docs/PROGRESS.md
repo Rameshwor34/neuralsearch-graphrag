@@ -247,6 +247,27 @@ unchanged. Search speed did not regress: an isolated 60-query timing gives
 (`C:/Users/LENOVO/AppData/Local/Temp/ns_search_time.py`, temporary), with hnswlib
 between them at 113–208 depending on run.
 
+## Graph extractor comparison (2026-12-15)
+
+`en_core_web_sm` was installed and the graph extractor made selectable.
+`benchmarks/compare_graph_extractors.py` evaluated SciFact with three extractors
+on the same hybrid+PPR settings (`results/scifact/graph_extractor_comparison.json`):
+
+| Extractor | Entities | Edges | Build (s) | nDCG@10 | Recall@100 |
+|---|---|---|---|---|---|
+| regex | 39,961 | 74,317 | 4.9 | 0.7028 | 0.9617 |
+| blank (default) | 39,961 | 74,317 | 23.8 | 0.7028 | 0.9617 |
+| spacy (`en_core_web_sm`) | 89,723 | 162,775 | 601.1 | 0.7038 | 0.9617 |
+
+The blank and regex paths extract the same phrases because a blank spaCy pipeline
+has neither parser nor NER. The model more than doubles entities and edges, adds
+0.001 nDCG@10, leaves Recall@100 unchanged, and is about 25x slower to build
+than blank (roughly 1.9 hours for FiQA's 57,638 passages). `BenchmarkRunner.graph`
+therefore defaults to `blank` and accepts an `extractor=` override
+(`--graph-extractor` on the CLI); cache files are keyed by resolved backend and
+model. The recorded SciFact graph numbers stay reproducible with or without the
+model installed.
+
 ## Negative results, recorded on purpose
 
 1. Hybrid RRF loses nDCG@10 against dense alone on SciFact (0.7009 vs 0.7127)

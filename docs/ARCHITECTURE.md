@@ -80,5 +80,7 @@ those files, so a table cannot drift from the measurement that produced it.
 
 * No GPU path is measured here; the code is device-agnostic and fp16-ready.
 * FiQA dense is not run (CPU throughput), and the gap is labelled, not filled.
-* The graph extractor runs on `spacy.blank`, so "entities" are noun-phrase-like.
+* The graph benchmark default extractor is `spacy.blank` (or the equivalent
+  regex fallback), so "entities" are noun-phrase-like; `en_core_web_sm` is
+  selectable but measured as +0.001 nDCG@10 for a 25x slower build on SciFact.
 * Answer quality is not benchmarked; only citation validity and refusal are tested.

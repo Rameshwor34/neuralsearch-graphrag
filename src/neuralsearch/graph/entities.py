@@ -37,8 +37,18 @@ def normalise_entity(text: str, max_words: int = 6) -> str:
     return " ".join(words[:max_words])
 
 
+_BACKENDS = ("auto", "spacy", "blank", "regex")
+
+
 class EntityExtractor:
-    """Extract entities from text, using spaCy when available."""
+    """Extract entities from text, using spaCy when available.
+
+    ``backend``:
+    * ``auto`` — the spaCy model when installed, else ``spacy.blank``, else regex.
+    * ``spacy`` — the same fallback chain as ``auto``, named explicitly.
+    * ``blank`` — force ``spacy.blank("en")`` with a sentencizer (no NER).
+    * ``regex`` — capitalised phrases and content-word bigrams only.
+    """
 
     def __init__(
         self,
@@ -48,6 +58,8 @@ class EntityExtractor:
         min_chars: int = 3,
         max_entities: int = 32,
     ) -> None:
+        if backend not in _BACKENDS:
+            raise ValueError(f"unknown extractor backend {backend!r}; choose from {_BACKENDS}")
         self.backend = backend
         self.model_name = model
         self.use_noun_chunks = use_noun_chunks
@@ -56,26 +68,33 @@ class EntityExtractor:
         self._nlp: Any = None
         self._loaded_backend = "regex"
 
+    def _uses_spacy(self) -> bool:
+        return self.backend != "regex"
+
     @property
     def nlp(self) -> Any:
-        if self._nlp is None and self.backend in {"auto", "spacy"}:
+        if self._nlp is None and self._uses_spacy():
             try:
                 import spacy
-
-                try:
-                    self._nlp = spacy.load(self.model_name, disable=["lemmatizer", "textcat"])
-                except OSError:
-                    self._nlp = spacy.blank("en")
-                    self._nlp.add_pipe("sentencizer")
-                pipe_names = getattr(self._nlp, "pipe_names", [])
-                self._loaded_backend = "spacy" if "ner" in pipe_names else "spacy-blank"
             except ImportError:
                 self._nlp = False  # type: ignore[assignment]
+            else:
+                if self.backend == "blank":
+                    self._nlp = spacy.blank("en")
+                    self._nlp.add_pipe("sentencizer")
+                else:
+                    try:
+                        self._nlp = spacy.load(self.model_name, disable=["lemmatizer", "textcat"])
+                    except OSError:
+                        self._nlp = spacy.blank("en")
+                        self._nlp.add_pipe("sentencizer")
+                pipe_names = getattr(self._nlp, "pipe_names", [])
+                self._loaded_backend = "spacy" if "ner" in pipe_names else "spacy-blank"
         return self._nlp
 
     @property
     def loaded_backend(self) -> str:
-        if self._nlp is None and self.backend in {"auto", "spacy"}:
+        if self._nlp is None and self._uses_spacy():
             _ = self.nlp
         return self._loaded_backend
 

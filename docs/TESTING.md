@@ -27,7 +27,7 @@ Python 3.10 and 3.12 for every push to `main`.
 | `test_rrf.py` | fusion maths, weights, depth, ties |
 | `test_metrics.py` | nDCG, Recall, MRR, P@10, latency percentiles |
 | `test_data.py` | BEIR parsing, qrels with spaces in ids, cache reuse |
-| `test_graph.py` | extraction and noise filter, bipartite build, community partition, PageRank retrieval, bridging path |
+| `test_graph.py` | extraction and noise filter, extractor backend selection, bipartite build, community partition, PageRank retrieval, bridging path |
 | `test_rag.py` | evidence numbering, dedupe, char budget, coverage/refusal, citation validation, LLM fallback |
 | `test_api.py` | `/search`, `/compare`, `/explain`, `/answer`, `/communities`, `/metrics`, validation errors |
 | `test_report.py` | result records and table generation |
