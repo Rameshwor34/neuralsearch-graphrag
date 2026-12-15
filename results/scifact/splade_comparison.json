@@ -1,0 +1,539 @@
+{
+  "dataset": {
+    "dataset": "dense-splade-rrf_vs_hybrid-splade-rrf",
+    "documents": 5183,
+    "queries": 300,
+    "splade_model": "naver/splade_v2_distil",
+    "splade_max_length": 256,
+    "records": [
+      {
+        "config": "bm25",
+        "metrics": {
+          "nDCG@10": 0.6611,
+          "Recall@10": 0.7784,
+          "MRR@10": 0.6304,
+          "nDCG@100": 0.6858,
+          "Recall@100": 0.8852,
+          "MRR@100": 0.6347,
+          "P@10": 0.0857,
+          "queries": 300.0
+        },
+        "latency": {
+          "mean_ms": 1.976,
+          "p50_ms": 1.857,
+          "p95_ms": 3.422,
+          "p99_ms": 3.978,
+          "qps": 506.06
+        },
+        "supporting_fact_recall": {
+          "@2": 0.6246,
+          "@5": 0.7126,
+          "@10": 0.7784
+        },
+        "index": {
+          "documents": 5183,
+          "terms": 35734,
+          "postings": 633514,
+          "avg_doc_len": 225.221,
+          "index_size_bytes": 11318206,
+          "k1": 0.9,
+          "b": 0.4,
+          "idf_mode": "lucene",
+          "backend": "bm25",
+          "build_time_s": 4.226,
+          "size_bytes": 11318206
+        }
+      },
+      {
+        "config": "dense-bge-small-en-v1.5-flat",
+        "metrics": {
+          "nDCG@10": 0.7127,
+          "Recall@10": 0.8362,
+          "MRR@10": 0.6822,
+          "nDCG@100": 0.7364,
+          "Recall@100": 0.9417,
+          "MRR@100": 0.6866,
+          "P@10": 0.0943,
+          "queries": 300.0
+        },
+        "latency": {
+          "mean_ms": 104.715,
+          "p50_ms": 100.946,
+          "p95_ms": 130.14,
+          "p99_ms": 149.395,
+          "qps": 9.55
+        },
+        "supporting_fact_recall": {
+          "@2": 0.6663,
+          "@5": 0.759,
+          "@10": 0.8362
+        },
+        "index": {
+          "backend": "flat",
+          "vectors": 5183,
+          "dim": 384,
+          "build_time_s": 0.0,
+          "size_bytes": 7961088,
+          "encoder": "bge-small-en-v1.5",
+          "device": "cpu",
+          "fp16": false
+        }
+      },
+      {
+        "config": "splade",
+        "metrics": {
+          "nDCG@10": 0.6925,
+          "Recall@10": 0.7912,
+          "MRR@10": 0.6705,
+          "nDCG@100": 0.7202,
+          "Recall@100": 0.9203,
+          "MRR@100": 0.675,
+          "P@10": 0.0897,
+          "queries": 300.0
+        },
+        "latency": {
+          "mean_ms": 135.971,
+          "p50_ms": 132.854,
+          "p95_ms": 179.057,
+          "p99_ms": 197.912,
+          "qps": 7.35
+        },
+        "supporting_fact_recall": {
+          "@2": 0.6508,
+          "@5": 0.7346,
+          "@10": 0.7912
+        },
+        "index": {
+          "backend": "splade",
+          "model": "naver/splade_v2_distil",
+          "device": "cpu",
+          "vocab_size": 30522,
+          "documents": 5183,
+          "nonzeros": 2016960,
+          "avg_terms_per_doc": 389.15,
+          "max_length": 256,
+          "build_time_s": 2524.984,
+          "size_bytes": 16156416
+        }
+      },
+      {
+        "config": "hybrid-rrf",
+        "metrics": {
+          "nDCG@10": 0.7009,
+          "Recall@10": 0.8212,
+          "MRR@10": 0.6657,
+          "nDCG@100": 0.7322,
+          "Recall@100": 0.9617,
+          "MRR@100": 0.6713,
+          "P@10": 0.0923,
+          "queries": 300.0
+        },
+        "latency": {
+          "mean_ms": 106.827,
+          "p50_ms": 103.374,
+          "p95_ms": 134.292,
+          "p99_ms": 150.559,
+          "qps": 9.36
+        },
+        "supporting_fact_recall": {
+          "@2": 0.6729,
+          "@5": 0.7595,
+          "@10": 0.8212
+        },
+        "index": {
+          "backend": "hybrid-bm25+dense-bge-small-en-v1.5-flat",
+          "fusion": "rrf",
+          "k_rrf": 60,
+          "depths": [
+            100,
+            100
+          ],
+          "weights": null,
+          "components": [
+            {
+              "documents": 5183,
+              "terms": 35734,
+              "postings": 633514,
+              "avg_doc_len": 225.221,
+              "index_size_bytes": 11318206,
+              "k1": 0.9,
+              "b": 0.4,
+              "idf_mode": "lucene",
+              "backend": "bm25",
+              "build_time_s": 4.226,
+              "size_bytes": 11318206
+            },
+            {
+              "backend": "flat",
+              "vectors": 5183,
+              "dim": 384,
+              "build_time_s": 0.0,
+              "size_bytes": 7961088,
+              "encoder": "bge-small-en-v1.5",
+              "device": "cpu",
+              "fp16": false
+            }
+          ]
+        }
+      },
+      {
+        "config": "hybrid-splade-rrf",
+        "metrics": {
+          "nDCG@10": 0.7183,
+          "Recall@10": 0.8344,
+          "MRR@10": 0.6886,
+          "nDCG@100": 0.7482,
+          "Recall@100": 0.9683,
+          "MRR@100": 0.6942,
+          "P@10": 0.0943,
+          "queries": 300.0
+        },
+        "latency": {
+          "mean_ms": 240.293,
+          "p50_ms": 231.861,
+          "p95_ms": 305.519,
+          "p99_ms": 343.198,
+          "qps": 4.16
+        },
+        "supporting_fact_recall": {
+          "@2": 0.6758,
+          "@5": 0.757,
+          "@10": 0.8344
+        },
+        "index": {
+          "backend": "hybrid-bm25+dense-bge-small-en-v1.5-flat+splade",
+          "fusion": "rrf",
+          "k_rrf": 60,
+          "depths": [
+            100,
+            100,
+            100
+          ],
+          "weights": null,
+          "components": [
+            {
+              "documents": 5183,
+              "terms": 35734,
+              "postings": 633514,
+              "avg_doc_len": 225.221,
+              "index_size_bytes": 11318206,
+              "k1": 0.9,
+              "b": 0.4,
+              "idf_mode": "lucene",
+              "backend": "bm25",
+              "build_time_s": 4.226,
+              "size_bytes": 11318206
+            },
+            {
+              "backend": "flat",
+              "vectors": 5183,
+              "dim": 384,
+              "build_time_s": 0.0,
+              "size_bytes": 7961088,
+              "encoder": "bge-small-en-v1.5",
+              "device": "cpu",
+              "fp16": false
+            },
+            {
+              "backend": "splade",
+              "model": "naver/splade_v2_distil",
+              "device": "cpu",
+              "vocab_size": 30522,
+              "documents": 5183,
+              "nonzeros": 2016960,
+              "avg_terms_per_doc": 389.15,
+              "max_length": 256,
+              "build_time_s": 2524.984,
+              "size_bytes": 16156416
+            }
+          ]
+        }
+      },
+      {
+        "config": "dense-splade-rrf",
+        "metrics": {
+          "nDCG@10": 0.7192,
+          "Recall@10": 0.8397,
+          "MRR@10": 0.6879,
+          "nDCG@100": 0.7427,
+          "Recall@100": 0.945,
+          "MRR@100": 0.6924,
+          "P@10": 0.0953,
+          "queries": 300.0
+        },
+        "latency": {
+          "mean_ms": 239.703,
+          "p50_ms": 235.494,
+          "p95_ms": 301.585,
+          "p99_ms": 342.333,
+          "qps": 4.17
+        },
+        "supporting_fact_recall": {
+          "@2": 0.6781,
+          "@5": 0.7594,
+          "@10": 0.8397
+        },
+        "index": {
+          "backend": "hybrid-dense-bge-small-en-v1.5-flat+splade",
+          "fusion": "rrf",
+          "k_rrf": 60,
+          "depths": [
+            100,
+            100
+          ],
+          "weights": null,
+          "components": [
+            {
+              "backend": "flat",
+              "vectors": 5183,
+              "dim": 384,
+              "build_time_s": 0.0,
+              "size_bytes": 7961088,
+              "encoder": "bge-small-en-v1.5",
+              "device": "cpu",
+              "fp16": false
+            },
+            {
+              "backend": "splade",
+              "model": "naver/splade_v2_distil",
+              "device": "cpu",
+              "vocab_size": 30522,
+              "documents": 5183,
+              "nonzeros": 2016960,
+              "avg_terms_per_doc": 389.15,
+              "max_length": 256,
+              "build_time_s": 2524.984,
+              "size_bytes": 16156416
+            }
+          ]
+        }
+      },
+      {
+        "config": "bm25-splade-rrf",
+        "metrics": {
+          "nDCG@10": 0.6839,
+          "Recall@10": 0.7882,
+          "MRR@10": 0.6572,
+          "nDCG@100": 0.7188,
+          "Recall@100": 0.9537,
+          "MRR@100": 0.6625,
+          "P@10": 0.0883,
+          "queries": 300.0
+        },
+        "latency": {
+          "mean_ms": 139.794,
+          "p50_ms": 134.442,
+          "p95_ms": 180.772,
+          "p99_ms": 199.866,
+          "qps": 7.15
+        },
+        "supporting_fact_recall": {
+          "@2": 0.6507,
+          "@5": 0.7427,
+          "@10": 0.7882
+        },
+        "index": {
+          "backend": "hybrid-bm25+splade",
+          "fusion": "rrf",
+          "k_rrf": 60,
+          "depths": [
+            100,
+            100
+          ],
+          "weights": null,
+          "components": [
+            {
+              "documents": 5183,
+              "terms": 35734,
+              "postings": 633514,
+              "avg_doc_len": 225.221,
+              "index_size_bytes": 11318206,
+              "k1": 0.9,
+              "b": 0.4,
+              "idf_mode": "lucene",
+              "backend": "bm25",
+              "build_time_s": 4.226,
+              "size_bytes": 11318206
+            },
+            {
+              "backend": "splade",
+              "model": "naver/splade_v2_distil",
+              "device": "cpu",
+              "vocab_size": 30522,
+              "documents": 5183,
+              "nonzeros": 2016960,
+              "avg_terms_per_doc": 389.15,
+              "max_length": 256,
+              "build_time_s": 2524.984,
+              "size_bytes": 16156416
+            }
+          ]
+        }
+      }
+    ],
+    "paired_bootstrap": {
+      "hybrid-splade-rrf_vs_hybrid-rrf": {
+        "mean_delta": 0.0174,
+        "ci95": [
+          0.0033,
+          0.0321
+        ],
+        "wins": 48,
+        "losses": 20,
+        "ties": 232
+      },
+      "dense-splade-rrf_vs_dense-flat": {
+        "mean_delta": 0.0065,
+        "ci95": [
+          -0.0155,
+          0.028
+        ],
+        "wins": 53,
+        "losses": 37,
+        "ties": 210
+      },
+      "hybrid-splade-rrf_vs_dense-flat": {
+        "mean_delta": 0.0056,
+        "ci95": [
+          -0.022,
+          0.0337
+        ],
+        "wins": 54,
+        "losses": 47,
+        "ties": 199
+      },
+      "dense-splade-rrf_vs_hybrid-splade-rrf": {
+        "mean_delta": 0.0009,
+        "ci95": [
+          -0.0186,
+          0.0196
+        ],
+        "wins": 38,
+        "losses": 43,
+        "ties": 219
+      }
+    },
+    "hybrid_splade_weight_sensitivity": [
+      {
+        "weights": [
+          1.0,
+          1.0,
+          0.25
+        ],
+        "nDCG@10": 0.7092,
+        "Recall@100": 0.9683
+      },
+      {
+        "weights": [
+          1.0,
+          1.0,
+          0.5
+        ],
+        "nDCG@10": 0.7178,
+        "Recall@100": 0.9683
+      },
+      {
+        "weights": [
+          1.0,
+          1.0,
+          0.75
+        ],
+        "nDCG@10": 0.7164,
+        "Recall@100": 0.9683
+      },
+      {
+        "weights": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "nDCG@10": 0.7183,
+        "Recall@100": 0.9683
+      },
+      {
+        "weights": [
+          1.0,
+          1.0,
+          1.25
+        ],
+        "nDCG@10": 0.715,
+        "Recall@100": 0.965
+      },
+      {
+        "weights": [
+          1.0,
+          1.0,
+          1.5
+        ],
+        "nDCG@10": 0.7124,
+        "Recall@100": 0.9643
+      },
+      {
+        "weights": [
+          1.0,
+          1.0,
+          2.0
+        ],
+        "nDCG@10": 0.7148,
+        "Recall@100": 0.957
+      }
+    ],
+    "dense_splade_weight_sensitivity": [
+      {
+        "weights": [
+          1.0,
+          0.25
+        ],
+        "nDCG@10": 0.7123,
+        "Recall@100": 0.9417
+      },
+      {
+        "weights": [
+          1.0,
+          0.5
+        ],
+        "nDCG@10": 0.7207,
+        "Recall@100": 0.9417
+      },
+      {
+        "weights": [
+          1.0,
+          0.75
+        ],
+        "nDCG@10": 0.7151,
+        "Recall@100": 0.945
+      },
+      {
+        "weights": [
+          1.0,
+          1.0
+        ],
+        "nDCG@10": 0.7192,
+        "Recall@100": 0.945
+      },
+      {
+        "weights": [
+          1.0,
+          1.5
+        ],
+        "nDCG@10": 0.72,
+        "Recall@100": 0.945
+      }
+    ]
+  },
+  "provenance": {
+    "git_sha": "168c58db310ae6422027a3c60484f1a80413bc91",
+    "git_dirty": true,
+    "timestamp": "2026-12-15T17:36:25+00:00",
+    "hardware": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+      "cpu_count": 20,
+      "python": "3.12.10",
+      "torch": "2.15.0+cpu",
+      "cuda_available": false
+    },
+    "command": "benchmarks/evaluate_splade.py --datasets scifact --splade-model naver/splade_v2_distil --max-length 256 --threads 20",
+    "seed": 42
+  }
+}

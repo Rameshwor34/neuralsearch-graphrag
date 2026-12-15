@@ -33,6 +33,7 @@ tests all speak it, so a new mode is a new class, not a new code path.
 | `data/beir.py` | BEIR download (curl), checksum, cache, corpus/query/qrels parsing |
 | `lexical/bm25.py` | own inverted index, Lucene idf, numpy postings |
 | `lexical/retriever.py` | BM25 behind the `Retriever` protocol |
+| `lexical/splade.py` | SPLADE-style learned sparse encoder, CSR corpus cache, sparse dot-product retriever |
 | `dense/encoder.py` | sentence-transformers encoder, query prefix, fp16 when on GPU, vector cache |
 | `dense/backends.py` | flat (numpy), FAISS flat/HNSW, hnswlib, own HNSW, one registry |
 | `dense/retriever.py` | encoder + index, query cache, per-query latency |
@@ -84,4 +85,7 @@ those files, so a table cannot drift from the measurement that produced it.
 * The graph benchmark default extractor is `spacy.blank` (or the equivalent
   regex fallback), so "entities" are noun-phrase-like; `en_core_web_sm` is
   selectable but measured as +0.001 nDCG@10 for a 25x slower build on SciFact.
+* SPLADE is an optional benchmark module with no API mode; its SciFact corpus
+  encode takes 42 minutes on this CPU, and the fusion gain over dense is not
+  statistically resolved at 95 %.
 * Answer quality is not benchmarked; only citation validity and refusal are tested.

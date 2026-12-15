@@ -29,6 +29,7 @@ Python 3.10 and 3.12 for every push to `main`.
 | `test_data.py` | BEIR parsing, qrels with spaces in ids, cache reuse |
 | `test_graph.py` | extraction and noise filter, extractor backend selection, bipartite build, community partition, PageRank retrieval, bridging path |
 | `test_routing.py` | query features, margin threshold decision, graph expand without a second base search |
+| `test_splade.py` | sparse CSR packing, dot-product ranking, query cache, mask-aware SPLADE pooling, cache-key fields |
 | `test_rag.py` | evidence numbering, dedupe, char budget, coverage/refusal, citation validation, LLM fallback |
 | `test_api.py` | `/search`, `/compare`, `/explain`, `/answer`, `/communities`, `/metrics`, validation errors |
 | `test_report.py` | result records and table generation |

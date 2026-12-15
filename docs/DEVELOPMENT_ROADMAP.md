@@ -87,11 +87,22 @@ the graph delta, so the shipped policy uses only the retrieval margin. The gains
 are small and the proxy sets cover only two corpora; the router is a module, not
 a default API mode.
 
-## 6. Learned sparse retrieval (SPLADE-style) as a fourth fusion member
+## 6. Learned sparse retrieval (SPLADE-style) — done, fusion clears the point estimate
 
-Cheap to try on top of the existing RRF module: one more ranking, one more weight.
-Success: nDCG@10 on SciFact above the best current mode (0.7127) at acceptable
-latency, or a documented negative result.
+`neuralsearch.lexical.splade` implements the masked-LM sparse encoder, a CSR
+corpus cache keyed by model and max-length, and sparse dot-product retrieval;
+`benchmarks/evaluate_splade.py` evaluates it alone and in RRF
+(`results/scifact/splade_comparison.json`). With `naver/splade_v2_distil` at 256
+tokens on SciFact, SPLADE alone scores 0.6925 nDCG@10, below dense (0.7127).
+Hybrid+SPLADE scores 0.7183 with Recall@100 0.9683 and dense+SPLADE 0.7192, both
+above the old best in point estimate. The paired bootstrap is more cautious:
+hybrid+SPLADE beats hybrid by +0.0174 (95 % CI 0.0033–0.0321) but beats dense by
+only +0.0056 (CI −0.0220–0.0337), and dense+SPLADE by +0.0065 (CI
+−0.0155–0.0280), so the dense comparison is not resolved on this sample. Equal
+weights were near the best in the sweep and are what ships. The cost is a 2525 s
+CPU encode (2,016,960 nonzeros, 16.2 MB) and about 2.3x the dense mean latency;
+it stays an optional module, not an API default. Revisit with the full
+cocondenser model on a GPU or a fresh query set.
 
 ## 7. Incremental ingestion
 

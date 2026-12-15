@@ -294,6 +294,38 @@ that survived the check. The absolute gains are small and these are proxy sets
 for single-hop and multi-hop, so the router is a measured module, not a default
 mode.
 
+## Learned sparse retrieval (SPLADE) fusion (2026-12-15)
+
+`neuralsearch.lexical.splade` adds a SPLADE-style encoder (masked-LM logits,
+ReLU, `log1p`, max over tokens), a CSR corpus cache keyed by model and
+max-length, and a sparse dot-product retriever. `benchmarks/evaluate_splade.py`
+ran seven modes interleaved on the same SciFact queries with
+`naver/splade_v2_distil`, 256 tokens, batch 32 and 20 CPU threads
+(`results/scifact/splade_comparison.json`). The SPLADE corpus took 2525 s to
+encode: 2,016,960 nonzeros, 389 terms per document, 16.2 MB.
+
+| Config | nDCG@10 | Recall@100 | MRR@10 | mean (ms) | p95 (ms) |
+|---|---|---|---|---|---|
+| bm25 | 0.6611 | 0.8852 | 0.6304 | 2.0 | 3.4 |
+| dense-flat | 0.7127 | 0.9417 | 0.6822 | 104.7 | 130.1 |
+| hybrid-rrf | 0.7009 | 0.9617 | 0.6657 | 106.8 | 134.3 |
+| splade | 0.6925 | 0.9203 | 0.6705 | 136.0 | 179.1 |
+| hybrid-splade-rrf | 0.7183 | 0.9683 | 0.6886 | 240.3 | 305.5 |
+| dense-splade-rrf | 0.7192 | 0.9450 | 0.6879 | 239.7 | 301.6 |
+| bm25-splade-rrf | 0.6839 | 0.9537 | 0.6572 | 139.8 | 180.8 |
+
+SPLADE alone trails dense, but the fusion rows clear the previous best 0.7127
+in point estimate. A paired bootstrap over the 300 queries says how much of that
+is resolved: hybrid+SPLADE gains +0.0174 nDCG@10 over hybrid (95 % CI
+0.0033–0.0321; 48 wins, 20 losses, 232 ties), while hybrid+SPLADE vs dense is
++0.0056 (CI −0.0220–0.0337) and dense+SPLADE vs dense is +0.0065 (CI
+−0.0155–0.0280). The dense comparisons include zero, so the new point estimate
+is not proven better than dense on this sample. Equal weights were near the best
+in the sweep (hybrid SPLADE weight 0.5–1.0 gives 0.7164–0.7183; a post-hoc dense
+weight of 0.5 gives 0.7207), so no tuned weight is shipped. The module is
+optional and not an API default; the cost is 42 minutes of CPU encoding and about
+2.3x dense mean query latency.
+
 ## Negative results, recorded on purpose
 
 1. Hybrid RRF loses nDCG@10 against dense alone on SciFact (0.7009 vs 0.7127)

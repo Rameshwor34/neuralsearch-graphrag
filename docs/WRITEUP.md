@@ -69,6 +69,18 @@ SciFact, 5,183 documents, 300 test queries, one CPU run:
 | Hybrid + rerank (depth 50) | 0.6954 | 0.9463 | 0.6636 | 11389.3 | — | — |
 | Graph (2-hop PPR) | 0.7028 | 0.9617 | 0.6697 | 364.0 | — | — |
 
+A later run added a learned sparse member (`naver/splade_v2_distil`, 256 tokens)
+and ran the modes interleaved in one process (`results/scifact/splade_comparison.json`).
+Those latencies are comparable within that run, not with the table above:
+
+| Config | nDCG@10 | Recall@100 | MRR@10 | mean (ms) | p95 (ms) |
+|---|---|---|---|---|---|
+| Dense, flat | 0.7127 | 0.9417 | 0.6822 | 104.7 | 130.1 |
+| Hybrid RRF | 0.7009 | 0.9617 | 0.6657 | 106.8 | 134.3 |
+| SPLADE | 0.6925 | 0.9203 | 0.6705 | 136.0 | 179.1 |
+| Hybrid + SPLADE RRF | 0.7183 | 0.9683 | 0.6886 | 240.3 | 305.5 |
+| Dense + SPLADE RRF | 0.7192 | 0.9450 | 0.6879 | 239.7 | 301.6 |
+
 Multi-hop set: HotpotQA validation subset, 2,477 passages, 250 questions with
 500 gold supporting paragraphs. Supporting-fact recall is the share of gold
 paragraphs found in the top k.
@@ -107,6 +119,19 @@ gain is largest at Recall@100 rather than nDCG@10. That is the expected shape:
 fusion mostly rescues documents that one retriever buried at rank 40–90, which
 moves recall and MRR but barely touches the top-10 ordering. Choosing `k` matters
 less than searching each side deeper than k before fusing.
+
+The learned sparse member changes the fusion result. SPLADE alone scores 0.6925,
+below dense (0.7127), but its term expansions disagree with the bi-encoder enough
+that the fusion rows clear the old best: hybrid+SPLADE 0.7183 with Recall@100
+0.9683, dense+SPLADE 0.7192. The paired bootstrap keeps the claim honest. Against
+hybrid the gain is +0.0174 nDCG@10 with a 95 % interval of 0.0033–0.0321 (48
+wins, 20 losses, 232 ties), which is resolved. Against dense it is +0.0056
+(interval −0.0220–0.0337) for hybrid+SPLADE and +0.0065 (−0.0155–0.0280) for
+dense+SPLADE; both include zero, so the point estimate is better but the sample
+does not prove it. Equal RRF weights were near the top of the sweep, so no tuned
+weight is shipped. The price is about 2.3x the dense mean latency and a 42-minute
+CPU encode for 5,183 documents, which is why this is an optional module rather
+than the default.
 
 ### 4.3 Reranking lost on SciFact, and that is the interesting result
 
@@ -291,6 +316,5 @@ module had never been built.
 * A parallel C++ HNSW build to close the 14.3 s vs 1.5 s build gap.
 * Faithfulness evaluation on a set with reference answers; only citation
   precision could be measured with BEIR judgments.
-* A learned sparse retriever (SPLADE-style) as a fourth fusion member.
 * Late-interaction reranking (ColBERT-style) between the bi-encoder and the
   cross-encoder, where the cost curve has room.

@@ -21,6 +21,12 @@ from neuralsearch.dense.retriever import DenseRetriever
 from neuralsearch.hybrid.retriever import HybridRetriever
 from neuralsearch.lexical.bm25 import BM25Config
 from neuralsearch.lexical.retriever import BM25Retriever
+from neuralsearch.lexical.splade import (
+    DEFAULT_SPLADE_MAX_LENGTH,
+    DEFAULT_SPLADE_MODEL,
+    SpladeEncoder,
+    SpladeRetriever,
+)
 from neuralsearch.retrieval import Retriever, RunOutcome, evaluate_retriever, save_record
 
 
@@ -65,6 +71,8 @@ class BenchmarkRunner:
         self._bm25: BM25Retriever | None = None
         self._encoder: Encoder | None = None
         self._vectors: np.ndarray | None = None
+        self._splade_encoders: dict[tuple[str, int], SpladeEncoder] = {}
+        self._splade_matrices: dict[tuple[str, str, int], tuple[Any, float]] = {}
         self._reranker: Any = None
         self._graphs: dict[tuple[str, str], Any] = {}
         self.records: list[dict[str, Any]] = []
@@ -122,6 +130,38 @@ class BenchmarkRunner:
             fusion=fusion,
             label=label,
         )
+
+    def splade(
+        self,
+        model: str = DEFAULT_SPLADE_MODEL,
+        label: str = "splade",
+        max_length: int = DEFAULT_SPLADE_MAX_LENGTH,
+        threads: int | None = None,
+    ) -> SpladeRetriever:
+        """SPLADE-style sparse retrieval; the corpus matrix is cached per model."""
+        encoder_key = (model, max_length)
+        if encoder_key not in self._splade_encoders:
+            self._splade_encoders[encoder_key] = SpladeEncoder(
+                model=model,
+                device=self.device,
+                max_length=max_length,
+                threads=threads,
+                show_progress=True,
+            )
+        encoder = self._splade_encoders[encoder_key]
+        suffix = f"{self.name}-{self.max_docs}" if self.max_docs else self.name
+        key = (model, suffix, max_length)
+        if key not in self._splade_matrices:
+            matrix = encoder.encode_corpus_cached(
+                suffix, self.doc_texts, expected_count=len(self.doc_texts)
+            )
+            build = encoder.last_build_time_s
+            self._splade_matrices[key] = (matrix, build)
+            self.build_log.append(
+                {"config": f"splade-{encoder.short_name}", "build_time_s": build}
+            )
+        matrix, build = self._splade_matrices[key]
+        return SpladeRetriever(encoder, self.doc_ids, matrix, label=label, build_time_s=build)
 
     def reranker(self) -> Any:
         if self._reranker is None:
