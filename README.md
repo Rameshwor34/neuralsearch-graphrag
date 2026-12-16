@@ -618,10 +618,10 @@ an extra, so you install only what a mode needs:
 docker compose up --build
 ```
 
-This serves the API on port 8000 with `data/` and `cache/` mounted, so downloads
-and embeddings survive restarts. The image is a two-stage build with CPU-only
-PyTorch and the C++ HNSW core compiled in, and it runs as a non-root user (uid 1000);
-on Linux, run `mkdir -p data cache` before the first start. See [`docker-compose.yml`](docker-compose.yml),
+This serves the API on port 8000 with data, cache and models in named volumes, so
+downloads and embeddings survive restarts. The image is a two-stage build with
+CPU-only PyTorch and the C++ HNSW core compiled in, and it runs as a non-root user
+(uid 1000). See [`docker-compose.yml`](docker-compose.yml),
 [`docker/Dockerfile`](docker/Dockerfile) and [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## API
