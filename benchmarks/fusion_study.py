@@ -47,6 +47,12 @@ def study(args: argparse.Namespace, name: str) -> dict[str, Any]:
                 compare(f"{method}-equal", f"{method}-{s}", base, result["per_query"][s], metric)
                 for s in SYSTEMS
             ]
+            # The question that matters on FiQA: does weighted fusion beat dense alone?
+            dense_only = result["per_query"]["dense-only"]
+            comparisons += [
+                compare("dense-only", f"{method}-{s}", dense_only, result["per_query"][s], metric)
+                for s in ("tuned", "adaptive")
+            ]
             adjusted = holm([c.p_value for c in comparisons])
             tests = []
             for c, p in zip(comparisons, adjusted, strict=True):
@@ -54,13 +60,19 @@ def study(args: argparse.Namespace, name: str) -> dict[str, Any]:
                 row["p_holm"] = round(p, 6)
                 tests.append(row)
             key = f"{method}/{metric}"
-            out["studies"][key] = {**summary(result), "significance_vs_equal": tests}
+            out["studies"][key] = {**summary(result), "significance": tests}
             means = result["means"]
             print(
                 f"  {key:<16} equal {means['equal']:.4f}  tuned {means['tuned']:.4f}  "
                 f"adaptive {means['adaptive']:.4f}  dense {means['dense-only']:.4f}  "
                 f"oracle {means['oracle']:.4f}  alphas {result['tuned_alphas']}"
             )
+            for row in tests:
+                print(
+                    f"    {row['system']:<14} vs {row['baseline']:<10} "
+                    f"delta {row['delta']:+.4f} [{row['ci_low']:+.4f}, {row['ci_high']:+.4f}] "
+                    f"p_holm {row['p_holm']:.4f} w/l/t {row['wins']}/{row['losses']}/{row['ties']}"
+                )
     return out
 
 
