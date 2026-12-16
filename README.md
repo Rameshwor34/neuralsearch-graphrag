@@ -843,6 +843,10 @@ With the `dev`, `graph`, `splade` and `ui` extras installed they run too. What e
   records by [`benchmarks/report.py`](benchmarks/report.py).
 - Datasets and embeddings are cached under `data/` and `cache/` (gitignored) and
   rebuilt by scripts; indexes never enter git.
+- The [Benchmark workflow](.github/workflows/benchmark.yml) reruns any dataset
+  on a GitHub-hosted CPU runner (Actions tab → Benchmark → Run workflow) and
+  uploads the records, so a number in this README can be checked without local
+  hardware.
 - Non-determinism is limited to GPU kernels and hnswlib/FAISS internal threading;
   this is recorded rather than hidden.
 
