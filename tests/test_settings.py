@@ -216,3 +216,32 @@ def test_a_bad_setting_fails_the_start_with_every_reason(monkeypatch):
     with pytest.raises(SettingsError) as info:
         bootstrap.build_service(dataset="never-loaded")
     assert "NEURALSEARCH_HNSW_M" in str(info.value) and "NEURALSEARCH_LOG_LEVEL" in str(info.value)
+
+
+def test_readiness_names_the_bad_settings(monkeypatch):
+    pytest.importorskip("fastapi")
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from neuralsearch.api import bootstrap
+    from neuralsearch.api.main import create_app
+    from neuralsearch.api.security import SecuritySettings
+
+    monkeypatch.setenv("NEURALSEARCH_HNSW_EF", "fast")
+    monkeypatch.setenv("NEURALSEARCH_MAX_CONCURRENCY", "0")
+    app = create_app(
+        bootstrap=False,
+        builder=lambda: bootstrap.build_service(dataset="never-loaded"),
+        security=SecuritySettings(),
+    )
+    with TestClient(app) as client:
+        for _ in range(200):
+            body = client.get("/health/ready").json()
+            if body["status"] != "starting":
+                break
+            time.sleep(0.01)
+    assert body["status"] == "failed"
+    assert body["error"].startswith("invalid settings: ")
+    assert "NEURALSEARCH_HNSW_EF must be an integer" in body["error"]
+    assert "NEURALSEARCH_MAX_CONCURRENCY must be at least 1" in body["error"]

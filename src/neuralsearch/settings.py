@@ -36,6 +36,10 @@ _PERIODS |= {"hour": 3600.0, "h": 3600.0, "day": 86400.0, "d": 86400.0}
 class SettingsError(ValueError):
     """One or more settings are invalid; the message lists each one."""
 
+    def __init__(self, message: str, problems: Sequence[str] = ()) -> None:
+        super().__init__(message)
+        self.problems = list(problems) or [message]
+
 
 @dataclass(frozen=True)
 class Setting:
@@ -378,7 +382,8 @@ def check(environ: Mapping[str, str] | None = None) -> None:
     problems = validate(environ)
     if problems:
         raise SettingsError(
-            "invalid configuration:\n" + "\n".join(f"  - {line}" for line in problems)
+            "invalid configuration:\n" + "\n".join(f"  - {line}" for line in problems),
+            problems,
         )
 
 

@@ -97,8 +97,14 @@ class ServiceHolder:
             service = self.builder()
         except Exception as exc:
             from neuralsearch.data.corpus import CorpusError
+            from neuralsearch.settings import SettingsError
 
-            reason = f"corpus error: {exc}" if isinstance(exc, CorpusError) else repr(exc)
+            if isinstance(exc, SettingsError):
+                reason = "invalid settings: " + "; ".join(exc.problems)
+            elif isinstance(exc, CorpusError):
+                reason = f"corpus error: {exc}"
+            else:
+                reason = repr(exc)
             logger.exception("search service failed to start: %s", reason)
             with self._lock:
                 self.status = "failed"
@@ -157,7 +163,11 @@ def create_app(
     """
 
     holder = ServiceHolder(service, builder or (_default_builder if bootstrap else None))
-    guard = Guard(security)
+    try:
+        guard = Guard(security)
+    except cfg.SettingsError:
+        cfg.check()  # an access setting is bad: report every bad setting, not just it
+        raise
     http_metrics = HttpMetrics()
     get_service = holder.get
 
