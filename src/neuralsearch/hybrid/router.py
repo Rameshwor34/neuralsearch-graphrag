@@ -27,7 +27,9 @@ class GraphExpander(Protocol):
 
     seed_k: int
 
-    def expand(self, seeds: list[tuple[str, float]], k: int = 100) -> list[tuple[str, float]]:
+    def expand(
+        self, seeds: list[tuple[str, float]], k: int = 100, query: str | None = None
+    ) -> list[tuple[str, float]]:
         """Fuse a seed ranking with graph expansion."""
         ...
 
@@ -103,7 +105,7 @@ class RouterRetriever:
         seeds = self.base.search(query, k=max(self.graph.seed_k, k))
         features = query_features(query, seeds)
         if features["relative_margin"] < self.margin_threshold:
-            return self.graph.expand(seeds, k=k)
+            return self.graph.expand(seeds, k=k, query=query)
         return seeds[:k]
 
     def stats(self) -> dict[str, Any]:

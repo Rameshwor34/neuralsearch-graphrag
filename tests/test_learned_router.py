@@ -129,7 +129,7 @@ class FakeExpander:
     seed_k = 5
     graph_obj = FakeGraph({})
 
-    def expand(self, seeds, k=100):
+    def expand(self, seeds, k=100, query=None):
         return [("graph", 9.0)]
 
     def stats(self) -> dict:

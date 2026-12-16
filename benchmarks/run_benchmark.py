@@ -74,7 +74,7 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
 
     if "hybrid" in args.modes:
         hybrid = runner.hybrid()
-        runner.run(hybrid, "hybrid-rrf")
+        runner.run(hybrid, hybrid.name)  # carries the encoder when it is not the default
         if "rerank" in args.modes:
             # A non-default reranker gets its own label so the recorded
             # default row is never overwritten.
@@ -86,6 +86,11 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
     if "graph" in args.modes and not args.skip_graph:
         try:
             runner.run(runner.graph(runner.hybrid()), "graph-hybrid-ppr")
+            if args.query_entities > 0:
+                label = "graph-hybrid-ppr-qe"
+                graph = runner.graph(runner.hybrid(), label=label)
+                graph.query_entity_weight = args.query_entities
+                runner.run(graph, label)
         except Exception as exc:  # graph build is the most fragile stage
             print(f"  graph mode failed: {exc}")
 
@@ -143,6 +148,12 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument("--graph-model", default="en_core_web_sm")
+    parser.add_argument(
+        "--query-entities",
+        type=float,
+        default=0.0,
+        help="also run graph-hybrid-ppr-qe, giving query entities this share of the PPR seed mass",
+    )
     parser.add_argument("--sweep", action="store_true", help="run the recall-vs-QPS sweep")
     parser.add_argument("--sweep-queries", type=int, default=100)
     parser.add_argument("--efs", type=int, nargs="+", default=[10, 20, 40, 80, 160, 320])

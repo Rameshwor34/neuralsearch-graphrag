@@ -251,7 +251,7 @@ class LearnedRouterRetriever:
         seeds = self.base.search(query, k=max(self.graph.seed_k, k))
         if self.probability(query, seeds) >= self.threshold:
             self.routed += 1
-            return self.graph.expand(list(seeds), k=k)
+            return self.graph.expand(list(seeds), k=k, query=query)
         return list(seeds[:k])
 
     def stats(self) -> dict[str, Any]:

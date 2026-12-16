@@ -29,7 +29,7 @@ class _StubGraph:
         self.ranking = ranking
         self.seeds_seen: list[list[tuple[str, float]]] = []
 
-    def expand(self, seeds, k=100):
+    def expand(self, seeds, k=100, query=None):
         self.seeds_seen.append(list(seeds))
         return self.ranking[:k]
 
