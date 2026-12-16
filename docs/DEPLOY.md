@@ -101,6 +101,8 @@ Optional environment variables:
 | `NEURALSEARCH_DATASET` | BEIR benchmark to load when no corpus is set (`scifact` by default) |
 | `NEURALSEARCH_MODEL` | encoder name (`bge-small-en-v1.5`) |
 | `NEURALSEARCH_DEVICE` | `auto`, `cpu` or `cuda` |
+| `NEURALSEARCH_DENSE_INDEX` | `auto` (exact below 50k passages, C++ HNSW above), or a fixed index such as `own-hnsw` |
+| `NEURALSEARCH_HNSW_EF` | HNSW search effort (80); raise it for recall, lower it for speed |
 | `NEURALSEARCH_LLM` | `ollama` turns on grounded prose answers; unset means extractive |
 | `NEURALSEARCH_API_KEYS` / `NEURALSEARCH_API_KEYS_FILE` | API keys (comma-separated, or one per line in a file) |
 | `NEURALSEARCH_RATE_LIMIT` | requests per key, for example `60/minute` |

@@ -696,6 +696,8 @@ Configuration is by environment variable:
 | `NEURALSEARCH_DATASET` | `scifact` | BEIR dataset to load when no corpus is set |
 | `NEURALSEARCH_MODEL` | `bge-small-en-v1.5` | dense encoder |
 | `NEURALSEARCH_DEVICE` | `auto` | `cpu`, `cuda` or `auto` |
+| `NEURALSEARCH_DENSE_INDEX` | `auto` | `auto` searches exactly below 50k passages and uses the C++ HNSW above; or force `flat`, `own-hnsw`, `hnswlib`, `faiss-flat`, `faiss-hnsw` |
+| `NEURALSEARCH_HNSW_M` / `NEURALSEARCH_HNSW_EF_CONSTRUCTION` / `NEURALSEARCH_HNSW_EF` | `32` / `200` / `80` | HNSW graph degree, build effort and search effort (`ef=80` gave recall 1.0 on SciFact) |
 | `NEURALSEARCH_LLM` | empty (extractive) | `ollama` for local LLM prose |
 | `NEURALSEARCH_API_KEYS` / `NEURALSEARCH_API_KEYS_FILE` | empty (open) | comma-separated keys, or a file with one per line; when set, every route but `/` and the `/health` probes needs `X-API-Key` or `Authorization: Bearer` |
 | `NEURALSEARCH_ADMIN_KEYS` / `NEURALSEARCH_ADMIN_KEYS_FILE` | empty | keys that may change documents (they can read too); when set, other keys can only read |

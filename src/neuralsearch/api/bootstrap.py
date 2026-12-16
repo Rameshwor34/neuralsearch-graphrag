@@ -39,6 +39,43 @@ def resolve_corpus(dataset: str | None = None) -> Any:
     return os.environ.get("NEURALSEARCH_DATASET", "scifact")
 
 
+#: Below this many passages ``auto`` keeps exact search: a brute-force scan of
+#: 50k x 384 floats takes a few milliseconds, and exact beats approximate.
+AUTO_HNSW_MIN_PASSAGES = 50_000
+
+
+def dense_index_choice(passages: int) -> tuple[str, dict[str, Any]]:
+    """Pick the dense index for the API from ``NEURALSEARCH_DENSE_INDEX``.
+
+    ``auto`` (the default) uses exact ``flat`` search for collections under
+    ``AUTO_HNSW_MIN_PASSAGES`` and our C++ HNSW above that (``flat`` if the C++
+    core is not built). Any registry name (``flat``, ``own-hnsw``, ``hnswlib``,
+    ``faiss-flat``, ``faiss-hnsw``) forces that index. HNSW indexes take
+    ``NEURALSEARCH_HNSW_M`` (32), ``NEURALSEARCH_HNSW_EF_CONSTRUCTION`` (200)
+    and ``NEURALSEARCH_HNSW_EF`` (80, recall 1.0 on SciFact).
+    """
+    from neuralsearch.dense.backends import INDEX_REGISTRY
+    from neuralsearch.hnsw import available_backends
+
+    choice = os.environ.get("NEURALSEARCH_DENSE_INDEX", "auto").strip().lower() or "auto"
+    if choice != "auto" and choice not in INDEX_REGISTRY:
+        known = ", ".join(["auto", *sorted(INDEX_REGISTRY)])
+        raise ValueError(f"NEURALSEARCH_DENSE_INDEX={choice!r} is not one of: {known}")
+    if choice == "auto":
+        big = passages >= AUTO_HNSW_MIN_PASSAGES
+        choice = "own-hnsw" if big and "cpp" in available_backends() else "flat"
+    if choice in {"flat", "faiss-flat"}:
+        return choice, {}
+    kwargs: dict[str, Any] = {
+        "M": int(os.environ.get("NEURALSEARCH_HNSW_M", "32")),
+        "ef_construction": int(os.environ.get("NEURALSEARCH_HNSW_EF_CONSTRUCTION", "200")),
+        "ef_search": int(os.environ.get("NEURALSEARCH_HNSW_EF", "80")),
+    }
+    if choice == "own-hnsw":
+        kwargs["compiler"] = "cpp" if "cpp" in available_backends() else "python"
+    return choice, kwargs
+
+
 def build_service(
     dataset: str | None = None,
     model: str | None = None,
@@ -54,7 +91,10 @@ def build_service(
 
     runner = BenchmarkRunner(resolve_corpus(dataset), model=model, device=device)
     bm25 = runner.bm25()
-    dense = runner.dense("flat")
+    kind, index_kwargs = dense_index_choice(len(runner.doc_ids))
+    dense = runner.dense(kind, **index_kwargs)
+    backend = dense.index.stats()["backend"]
+    print(f"[api] dense index: {backend} over {len(runner.doc_ids)} passages")
     hybrid = runner.hybrid()
 
     retrievers: dict[str, Any] = {"bm25": bm25, "dense": dense, "hybrid": hybrid}

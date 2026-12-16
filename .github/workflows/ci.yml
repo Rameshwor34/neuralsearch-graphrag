@@ -75,7 +75,7 @@ jobs:
           chmod -R a+rX ci-corpus
           docker run -d --name ns-corpus -p 8001:8000 \
             -e NEURALSEARCH_CORPUS=/app/corpus -e NEURALSEARCH_CORPUS_NAME=ci-shop \
-            -e NEURALSEARCH_OPEN_WRITES=1 \
+            -e NEURALSEARCH_OPEN_WRITES=1 -e NEURALSEARCH_DENSE_INDEX=own-hnsw \
             -v "$PWD/ci-corpus:/app/corpus:ro" neuralsearch:ci
           # Start-up builds every mode in the background (downloads the encoder
           # and reranker); searches get 503 until /health/ready says 200.
