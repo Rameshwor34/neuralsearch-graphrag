@@ -11,14 +11,18 @@ services:
       NEURALSEARCH_DEVICE: cpu
     volumes:
       # Keep the downloaded data, embeddings and models between restarts.
-      - ./data:/app/data
-      - ./cache:/app/cache
+      # Named volumes, not host folders: Docker creates them owned by the
+      # image's non-root user, so no manual mkdir or chown is needed.
+      - ns-data:/app/data
+      - ns-cache:/app/cache
       - hf-models:/models
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
       interval: 30s
       timeout: 5s
       retries: 3
 
 volumes:
+  ns-data:
+  ns-cache:
   hf-models:

@@ -13,7 +13,25 @@ docker compose up --build
 The image installs CPU PyTorch (no CUDA in the container), so encoding is slower
 than on the GPU host but the API contract is identical. First start downloads the
 encoder (~90 MB) and SciFact (~1 MB), then the embeddings are cached in the
-`cache/` volume.
+`ns-cache` volume.
+
+How the image is built (`docker/Dockerfile`):
+
+- **Two stages.** The builder compiles the C++ HNSW core and installs the package
+  into `/opt/venv`; the runtime image is `python:3.12-slim` plus that virtualenv,
+  with no compiler, CMake or source tree.
+- **Non-root.** The server runs as user `app` (uid 1000). `docker-compose.yml`
+  keeps data, cache and models in named volumes (`ns-data`, `ns-cache`,
+  `hf-models`), which Docker creates with the right owner. If you bind-mount
+  host folders instead, make them writable by uid 1000
+  (`sudo chown -R 1000:1000 data cache`).
+- **C++ core required by default.** The build fails if the extension does not
+  compile or does not import from the installed package; pass
+  `--build-arg REQUIRE_CPP=0` to allow the pure-Python HNSW instead.
+- **Build arguments.** `EXTRAS` picks the optional extras (default
+  `api,dense,rerank,graph`; `api,graph` gives a lean image without torch), and
+  `TORCH_INDEX_URL` sets where torch comes from (the CPU index by default).
+- **Health check** uses Python's `urllib`, so the runtime image needs no curl.
 
 `/health` returns `{"status": "cold", "modes": []}` until the first request
 builds the service; with `NEURALSEARCH_DATASET=scifact` that takes 20–60 s on CPU,
