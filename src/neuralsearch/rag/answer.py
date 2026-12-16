@@ -208,13 +208,17 @@ class OllamaClient:
 
     def __init__(
         self,
-        model: str = "llama3.2",
-        host: str = "http://127.0.0.1:11434",
-        timeout: float = 60.0,
+        model: str | None = None,
+        host: str | None = None,
+        timeout: float | None = None,
     ) -> None:
-        self.model = model
-        self.host = host.rstrip("/")
-        self.timeout = timeout
+        from neuralsearch import settings as cfg
+
+        # Defaults come from NEURALSEARCH_OLLAMA_MODEL / _HOST / _TIMEOUT_S, so
+        # a container can reach an Ollama service by name (http://ollama:11434).
+        self.model = model or cfg.value("NEURALSEARCH_OLLAMA_MODEL")
+        self.host = (host or cfg.ollama_host()).rstrip("/")
+        self.timeout = float(timeout or cfg.value("NEURALSEARCH_OLLAMA_TIMEOUT_S"))
 
     def available(self) -> bool:
         try:

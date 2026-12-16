@@ -7,11 +7,11 @@ disk after the first benchmark run, so a container restart takes seconds.
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Callable
 from typing import Any
 
-from neuralsearch.api.service import MODES, SearchService
+from neuralsearch import settings as cfg
+from neuralsearch.api.service import SearchService
 
 logger = logging.getLogger("neuralsearch.bootstrap")
 
@@ -26,17 +26,7 @@ class StartupError(RuntimeError):
 
 def required_modes() -> tuple[str, ...]:
     """``NEURALSEARCH_REQUIRED_MODES``: comma-separated, ``none`` for no requirement."""
-    raw = os.environ.get("NEURALSEARCH_REQUIRED_MODES", "").strip().lower()
-    if not raw:
-        return DEFAULT_REQUIRED_MODES
-    if raw in {"none", "-"}:
-        return ()
-    modes = tuple(dict.fromkeys(m.strip() for m in raw.split(",") if m.strip()))
-    unknown = [m for m in modes if m not in MODES]
-    if unknown:
-        raise ValueError(
-            f"NEURALSEARCH_REQUIRED_MODES has unknown mode(s) {unknown}; known: {', '.join(MODES)}"
-        )
+    modes: tuple[str, ...] = cfg.value("NEURALSEARCH_REQUIRED_MODES")
     return modes
 
 
@@ -50,21 +40,17 @@ def resolve_corpus(dataset: str | None = None) -> Any:
     """
     if dataset:
         return dataset
-    corpus_path = os.environ.get("NEURALSEARCH_CORPUS", "").strip()
+    corpus_path = cfg.value("NEURALSEARCH_CORPUS")
     if corpus_path:
-        from neuralsearch.data.corpus import (
-            DEFAULT_CHUNK_WORDS,
-            DEFAULT_OVERLAP_WORDS,
-            load_documents,
-        )
+        from neuralsearch.data.corpus import load_documents
 
         return load_documents(
             corpus_path,
-            name=os.environ.get("NEURALSEARCH_CORPUS_NAME") or None,
-            max_words=int(os.environ.get("NEURALSEARCH_CHUNK_WORDS", DEFAULT_CHUNK_WORDS)),
-            overlap=int(os.environ.get("NEURALSEARCH_CHUNK_OVERLAP", DEFAULT_OVERLAP_WORDS)),
+            name=cfg.value("NEURALSEARCH_CORPUS_NAME") or None,
+            max_words=cfg.value("NEURALSEARCH_CHUNK_WORDS"),
+            overlap=cfg.value("NEURALSEARCH_CHUNK_OVERLAP"),
         )
-    return os.environ.get("NEURALSEARCH_DATASET", "scifact")
+    return cfg.value("NEURALSEARCH_DATASET")
 
 
 #: Below this many passages ``auto`` keeps exact search: a brute-force scan of
@@ -85,7 +71,7 @@ def dense_index_choice(passages: int) -> tuple[str, dict[str, Any]]:
     from neuralsearch.dense.backends import INDEX_REGISTRY
     from neuralsearch.hnsw import available_backends
 
-    choice = os.environ.get("NEURALSEARCH_DENSE_INDEX", "auto").strip().lower() or "auto"
+    choice = cfg.value("NEURALSEARCH_DENSE_INDEX")
     if choice != "auto" and choice not in INDEX_REGISTRY:
         known = ", ".join(["auto", *sorted(INDEX_REGISTRY)])
         raise ValueError(f"NEURALSEARCH_DENSE_INDEX={choice!r} is not one of: {known}")
@@ -95,9 +81,9 @@ def dense_index_choice(passages: int) -> tuple[str, dict[str, Any]]:
     if choice in {"flat", "faiss-flat"}:
         return choice, {}
     kwargs: dict[str, Any] = {
-        "M": int(os.environ.get("NEURALSEARCH_HNSW_M", "32")),
-        "ef_construction": int(os.environ.get("NEURALSEARCH_HNSW_EF_CONSTRUCTION", "200")),
-        "ef_search": int(os.environ.get("NEURALSEARCH_HNSW_EF", "80")),
+        "M": cfg.value("NEURALSEARCH_HNSW_M"),
+        "ef_construction": cfg.value("NEURALSEARCH_HNSW_EF_CONSTRUCTION"),
+        "ef_search": cfg.value("NEURALSEARCH_HNSW_EF"),
     }
     if choice == "own-hnsw":
         kwargs["compiler"] = "cpp" if "cpp" in available_backends() else "python"
@@ -119,8 +105,11 @@ def build_service(
     """
     from neuralsearch.bench.pipeline import BenchmarkRunner
 
-    model = model or os.environ.get("NEURALSEARCH_MODEL", "bge-small-en-v1.5")
-    device = device or os.environ.get("NEURALSEARCH_DEVICE", "auto")
+    for note in cfg.unknown():
+        logger.warning(note)
+    cfg.check()  # every bad setting at once, before anything slow starts
+    model = model or cfg.value("NEURALSEARCH_MODEL")
+    device = device or cfg.value("NEURALSEARCH_DEVICE")
     required = required_modes()
     if not include_rerank and "rerank" in required:
         raise StartupError("rerank is required but include_rerank=False")
@@ -223,7 +212,7 @@ def store_root(corpus_name: str) -> Any:
 
     from neuralsearch.config import CACHE_DIR
 
-    setting = os.environ.get("NEURALSEARCH_STORE", "").strip()
+    setting = cfg.value("NEURALSEARCH_STORE")
     if setting.lower() in {"off", "none", "0"}:
         return None
     base = Path(setting) if setting else CACHE_DIR / "store"
@@ -235,17 +224,13 @@ def make_live_index(runner: Any, bm25: Any, dense: Any, graph: Any) -> Any:
     """Wire the runner's indexes into a LiveIndex (None when writes are off)."""
     if bm25 is None:
         return None
-    if os.environ.get("NEURALSEARCH_DOCUMENT_API", "on").strip().lower() in {"off", "0"}:
+    if not cfg.value("NEURALSEARCH_DOCUMENT_API"):
         return None
     from neuralsearch.api.store import DocumentStore, LiveIndex
-    from neuralsearch.data.corpus import (
-        DEFAULT_CHUNK_WORDS,
-        DEFAULT_OVERLAP_WORDS,
-        chunk_words,
-    )
+    from neuralsearch.data.corpus import chunk_words
 
-    max_words = int(os.environ.get("NEURALSEARCH_CHUNK_WORDS", DEFAULT_CHUNK_WORDS))
-    overlap = int(os.environ.get("NEURALSEARCH_CHUNK_OVERLAP", DEFAULT_OVERLAP_WORDS))
+    max_words = cfg.value("NEURALSEARCH_CHUNK_WORDS")
+    overlap = cfg.value("NEURALSEARCH_CHUNK_OVERLAP")
     root = store_root(runner.name)
     return LiveIndex(
         texts=runner.text_by_id,

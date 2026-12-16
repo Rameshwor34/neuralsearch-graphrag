@@ -50,7 +50,7 @@ def test_forced_index_and_parameters(monkeypatch, cpp):
 
 def test_unknown_index_is_refused(monkeypatch):
     monkeypatch.setenv("NEURALSEARCH_DENSE_INDEX", "annoy")
-    with pytest.raises(ValueError, match="is not one of"):
+    with pytest.raises(ValueError, match="must be one of"):
         dense_index_choice(10)
 
 

@@ -41,7 +41,6 @@ import asyncio
 import hashlib
 import hmac
 import math
-import os
 import threading
 import time
 from collections.abc import Callable
@@ -58,20 +57,9 @@ _PERIODS = {"second": 1.0, "minute": 60.0, "hour": 3600.0}
 
 
 def _parse_rate(value: str) -> tuple[int, float] | None:
-    value = value.strip().lower()
-    if not value:
-        return None
-    try:
-        count_text, period_text = value.split("/", 1)
-        count = int(count_text)
-        period = _PERIODS[period_text.strip().rstrip("s")]
-    except (ValueError, KeyError) as exc:
-        raise ValueError(
-            f"NEURALSEARCH_RATE_LIMIT must look like 60/minute, got {value!r}"
-        ) from exc
-    if count <= 0:
-        raise ValueError("NEURALSEARCH_RATE_LIMIT needs a positive count")
-    return count, period
+    from neuralsearch.settings import parse_rate
+
+    return parse_rate(value)
 
 
 def _read_keys(inline: str, file: str) -> frozenset[str]:
@@ -98,32 +86,21 @@ class SecuritySettings:
 
     @classmethod
     def from_env(cls) -> SecuritySettings:
-        env = os.environ
-        concurrency = int(env.get("NEURALSEARCH_MAX_CONCURRENCY", "4"))
-        timeout = float(env.get("NEURALSEARCH_REQUEST_TIMEOUT_S", "30"))
-        if concurrency < 1:
-            raise ValueError("NEURALSEARCH_MAX_CONCURRENCY must be at least 1")
-        if timeout <= 0:
-            raise ValueError("NEURALSEARCH_REQUEST_TIMEOUT_S must be positive")
+        from neuralsearch import settings as cfg
+
+        def get(name: str) -> Any:
+            return cfg.value(f"NEURALSEARCH_{name}")
+
         return cls(
-            api_keys=_read_keys(
-                env.get("NEURALSEARCH_API_KEYS", ""), env.get("NEURALSEARCH_API_KEYS_FILE", "")
-            ),
-            admin_keys=_read_keys(
-                env.get("NEURALSEARCH_ADMIN_KEYS", ""),
-                env.get("NEURALSEARCH_ADMIN_KEYS_FILE", ""),
-            ),
-            open_writes=env.get("NEURALSEARCH_OPEN_WRITES", "").strip() in {"1", "true"},
-            write_timeout_s=float(env.get("NEURALSEARCH_WRITE_TIMEOUT_S", "300")),
-            metrics_public=env.get("NEURALSEARCH_METRICS_PUBLIC", "").strip() in {"1", "true"},
-            rate=_parse_rate(env.get("NEURALSEARCH_RATE_LIMIT", "")),
-            cors_origins=tuple(
-                origin.strip()
-                for origin in env.get("NEURALSEARCH_CORS_ORIGINS", "").split(",")
-                if origin.strip()
-            ),
-            max_concurrency=concurrency,
-            request_timeout_s=timeout,
+            api_keys=_read_keys(get("API_KEYS"), get("API_KEYS_FILE")),
+            admin_keys=_read_keys(get("ADMIN_KEYS"), get("ADMIN_KEYS_FILE")),
+            open_writes=get("OPEN_WRITES"),
+            write_timeout_s=get("WRITE_TIMEOUT_S"),
+            metrics_public=get("METRICS_PUBLIC"),
+            rate=get("RATE_LIMIT"),
+            cors_origins=tuple(o.strip() for o in get("CORS_ORIGINS").split(",") if o.strip()),
+            max_concurrency=get("MAX_CONCURRENCY"),
+            request_timeout_s=get("REQUEST_TIMEOUT_S"),
         )
 
     @property

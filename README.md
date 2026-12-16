@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-230%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-271%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -694,7 +694,13 @@ with the reason in `/health/ready`, and any other mode that fails is switched
 off, logged as an error and shown in `/health` and as
 `neuralsearch_mode_up{mode="..."} 0`.
 
-Configuration is by environment variable:
+Configuration is by environment variable. Every one is listed, with its
+default, in [`.env.example`](.env.example); copy it to `.env` and
+`docker compose` picks it up. `python -m neuralsearch.settings` prints the
+values the service will use (keys hidden) and exits 1 naming every bad value;
+the service runs the same check before it loads anything, and warns about
+`NEURALSEARCH_*` names it does not read (usually a typo).
+
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -707,6 +713,8 @@ Configuration is by environment variable:
 | `NEURALSEARCH_DENSE_INDEX` | `auto` | `auto` searches exactly below 50k passages and uses the C++ HNSW above; or force `flat`, `own-hnsw`, `hnswlib`, `faiss-flat`, `faiss-hnsw` |
 | `NEURALSEARCH_HNSW_M` / `NEURALSEARCH_HNSW_EF_CONSTRUCTION` / `NEURALSEARCH_HNSW_EF` | `32` / `200` / `80` | HNSW graph degree, build effort and search effort (`ef=80` gave recall 1.0 on SciFact) |
 | `NEURALSEARCH_LLM` | empty (extractive) | `ollama` for local LLM prose |
+| `NEURALSEARCH_OLLAMA_HOST` | `OLLAMA_HOST`, else `http://127.0.0.1:11434` | Ollama server; in Docker use `http://host.docker.internal:11434` or the service name |
+| `NEURALSEARCH_OLLAMA_MODEL` / `NEURALSEARCH_OLLAMA_TIMEOUT_S` | `llama3.2` / `60` | Ollama model for answers and community summaries, and seconds to wait for one |
 | `NEURALSEARCH_API_KEYS` / `NEURALSEARCH_API_KEYS_FILE` | empty (open) | comma-separated keys, or a file with one per line; when set, every route but `/` and the `/health` probes needs `X-API-Key` or `Authorization: Bearer` |
 | `NEURALSEARCH_ADMIN_KEYS` / `NEURALSEARCH_ADMIN_KEYS_FILE` | empty | keys that may change documents (they can read too); when set, other keys can only read |
 | `NEURALSEARCH_OPEN_WRITES` | empty | `1` allows document changes with no keys at all (local use only) |
@@ -738,7 +746,7 @@ dependencies (`.[api,ingest]` plus numpy, scipy, networkx and the test tools), s
 no model, GPU or network download is needed. It also checks that the wheel ships
 the demo UI, and a second job builds the Docker image and smoke-tests it.
 
-With that install the suite collects 241 tests: **230 pass and 11 skip**. The
+With that install the suite collects 282 tests: **271 pass and 11 skip**. The
 skips guard optional parts that CI does not install:
 
 | Skipped | Count | Missing |
