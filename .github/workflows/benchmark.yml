@@ -59,13 +59,22 @@ jobs:
       - name: Build the C++ core
         run: python scripts/build_cpp.py
 
+      - name: Cache key
+        id: key
+        env:
+          FILES: ${{ hashFiles('src/neuralsearch/models.py', 'scripts/prepare_multihop.py') }}
+        run: |
+          # Cache keys cannot hold commas, and dataset lists and model ids do.
+          raw="bench-${DATASETS}-${RERANK_MODEL}-${FILES}"
+          echo "key=${raw//[,\/]/_}" >> "$GITHUB_OUTPUT"
+
       - name: Cache datasets and embeddings
         uses: actions/cache@v4
         with:
           path: |
             data
             cache
-          key: bench-${{ inputs.datasets }}-${{ inputs.rerank_model }}-${{ hashFiles('src/neuralsearch/models.py', 'scripts/prepare_multihop.py') }}
+          key: ${{ steps.key.outputs.key }}
 
       - name: Prepare multi-hop sets
         if: inputs.prepare != ''
