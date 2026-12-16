@@ -479,9 +479,11 @@ python benchmarks/evaluate_stemming.py --dataset scifact --queries 300
 
 [`integrations/shopassist/`](integrations/shopassist) holds a Chroma-shaped
 adapter (`query(query_texts, n_results, where)`) and the before/after
-measurement. The catalogue is a generated 240-product sample: ShopAssist's
-Chroma store is not on this machine, and the queries are derived from the
-products the way a shopper would phrase them. `chromadb` is not installed, so the
+measurement. The catalogue is a generated 240-product sample, and the queries
+are derived from the products the way a shopper would phrase them. The public
+ShopAssist AI repository cannot stand in for it: its mock catalogue holds 3
+products and a short FAQ, and the Chroma store it commits is empty (checked on
+2026-12-16), which is too little to rank. `chromadb` is not installed, so the
 baseline is the documented equivalent of Chroma's default:
 [`all-MiniLM-L6-v2`](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)
 plus HNSW cosine at the default `ef`
