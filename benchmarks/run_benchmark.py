@@ -85,7 +85,15 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
 
     if "graph" in args.modes and not args.skip_graph:
         try:
-            runner.run(runner.graph(runner.hybrid()), "graph-hybrid-ppr")
+            graph_base = runner.graph(runner.hybrid())
+            runner.run(graph_base, "graph-hybrid-ppr")
+            if "rerank" in args.modes:
+                # The graph mainly widens the candidate pool (Recall@100), so the
+                # fair test is the same reranker over both pools.
+                label = "graph-hybrid-ppr-rerank"
+                if args.rerank_model:
+                    label += "-" + args.rerank_model.split("/")[-1]
+                runner.run(runner.rerank(graph_base, depth=args.rerank_depth, label=label), label)
             if args.query_entities > 0:
                 label = "graph-hybrid-ppr-qe"
                 graph = runner.graph(runner.hybrid(), label=label)
