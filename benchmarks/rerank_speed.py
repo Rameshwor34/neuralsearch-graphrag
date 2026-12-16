@@ -103,9 +103,10 @@ def main(argv: list[str] | None = None) -> int:
         metrics = evaluate(run, runner.qrels)
         per_query[name] = {q: m["nDCG@10"] for q, m in per_query_metrics(run, runner.qrels).items()}
         rows[name] = {"metrics": metrics, "latency": latency_stats(latencies)}
+        lat = rows[name]["latency"]
         print(
             f"  [{name:<28}] nDCG@10={metrics['nDCG@10']:.4f} "
-            f"mean={rows[name]['latency']['mean_ms']:.0f}ms p95={rows[name]['latency']['p95_ms']:.0f}ms"
+            f"mean={lat['mean_ms']:.0f}ms p95={lat['p95_ms']:.0f}ms"
         )
 
     reference = "bge-base-d50"
