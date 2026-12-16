@@ -123,6 +123,7 @@ def build_service(
         model=model,
         device=device,
         tokenizer=cfg.value("NEURALSEARCH_TOKENIZER"),
+        rerank_model=cfg.value("NEURALSEARCH_RERANK_MODEL"),
     )
     retrievers: dict[str, Any] = {}
     disabled: dict[str, str] = {}

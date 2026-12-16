@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-420%20passed%20%C2%B7%205%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-421%20passed%20%C2%B7%205%20skipped-brightgreen)](#tests-and-ci)
 [![License: BSL 1.1](https://img.shields.io/badge/license-BSL%201.1-orange)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -49,7 +49,7 @@ corpus with fixed queries and fixed seeds.
 | Multi-hop (HotpotQA) | SF@2 **0.550 → 0.626** from BM25 to hybrid | [`multihop.json`](results/hotpotqa-mini/multihop.json) |
 | Query router | beats hybrid and always-graph on nDCG@10 while running the graph on about 35–50 % of queries | [`query_routing.json`](results/query_routing.json) |
 | Cited answers | citation precision **0.625** (95 % CI 0.566–0.684), 12 % refused | [`answer_eval.json`](results/scifact/answer_eval.json) |
-| Negative result | the MS MARCO cross-encoder **lowers** SciFact nDCG@10 (0.6954 vs 0.7009) | [`hybrid-rrf-rerank.json`](results/scifact/hybrid-rrf-rerank.json) |
+| Reranker choice | the MS MARCO cross-encoder **lowers** SciFact nDCG@10 (0.6954 vs 0.7009 hybrid); `bge-reranker-base` raises it to **0.7178**, at 19.8 s p95 per query on CPU | [`RUN_2026-12-16.md`](results/scifact/RUN_2026-12-16.md) |
 
 ## Contents
 
@@ -206,7 +206,7 @@ Module-by-module detail is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 | ANN | [FAISS](https://github.com/facebookresearch/faiss) (flat, HNSW), [hnswlib](https://github.com/nmslib/hnswlib), and own HNSW in Python and C++/[pybind11](https://github.com/pybind/pybind11) with a multi-threaded build ([notes](docs/math/hnsw.md)) |
 | Fusion | Reciprocal rank fusion and weighted score fusion ([notes](docs/math/rrf.md)) |
 | Routing | `RouterRetriever`: graph expansion only when the top-2 hybrid scores are within 2 % |
-| Rerank | [`cross-encoder/ms-marco-MiniLM-L-6-v2`](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2), English only |
+| Rerank | [`cross-encoder/ms-marco-MiniLM-L-6-v2`](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) by default, or [`BAAI/bge-reranker-base`](https://huggingface.co/BAAI/bge-reranker-base) through `NEURALSEARCH_RERANK_MODEL`; English only |
 | Graph | [spaCy](https://spacy.io/) entities, [networkx](https://networkx.org/) bipartite graph, Louvain communities, personalised PageRank ([notes](docs/math/graphrag.md)) |
 | Answer | Evidence builder with `[n]` citations; extractive from the top-ranked passage, optional local [Ollama](https://ollama.com/) prose |
 | Service | [FastAPI](https://fastapi.tiangolo.com/), Docker, Prometheus-style `/metrics` |
@@ -298,6 +298,7 @@ queries, CPU run.
 | dense-bge-small-own-hnsw (Python) | 0.7127 | 0.9417 | 0.6822 | 128.1 | 10.1 |
 | hybrid-rrf | 0.7009 | 0.9617 | 0.6657 | 39.3 | — |
 | hybrid-rrf-rerank † | 0.6954 | 0.9463 | 0.6636 | 11389.3 | — |
+| hybrid-rrf-rerank, `bge-reranker-base` ‡ | **0.7178** | 0.9463 | **0.6843** | 19807.3 | — |
 | graph-hybrid-ppr | 0.7028 | 0.9617 | 0.6697 | 364.0 | — |
 
 † The rerank row is from the 2026-12-11 run: at 11 s per query it needs its own
@@ -307,14 +308,25 @@ than by the index, so the honest index comparison is the
 [recall vs QPS sweep](#recall-vs-qps), which runs all four backends in one
 process on the same vectors.
 
+‡ Measured on 2026-12-16 by the [benchmark workflow](.github/workflows/benchmark.yml)
+on a GitHub runner (4-core Xeon Platinum 8573C, no GPU),
+[run 49813041238](https://github.com/Rameshwor34/neuralsearch-graphrag/actions/runs/49813041238). The same run reproduced the other rows: dense 0.7127
+exactly, hybrid 0.7013 (0.7009 above) and BM25 0.6618 (0.6611 above). Details
+are in [`results/scifact/RUN_2026-12-16.md`](results/scifact/RUN_2026-12-16.md).
+
 > [!NOTE]
-> **Three findings, two of them negative.**
+> **Three findings.**
 > - Dense beats BM25 by 5 points of nDCG@10, and every ANN backend matches exact
 >   search on nDCG@10 and Recall@100 at `efSearch=64`.
-> - **The cross-encoder made SciFact worse** (0.6954 vs 0.7009 hybrid, 0.7127
->   dense). MiniLM trained on MS MARCO prefers web-style passages; on biomedical
->   claim verification it demotes correct abstracts. It also costs 11.4 s per
->   query on this CPU at depth 50.
+> - **The default cross-encoder made SciFact worse** (0.6954 vs 0.7009 hybrid,
+>   0.7127 dense). MiniLM trained on MS MARCO prefers web-style passages; on
+>   biomedical claim verification it demotes correct abstracts. It also costs
+>   11.4 s per query on this CPU at depth 50. A stronger reranker fixes the
+>   ranking: `bge-reranker-base` reaches **0.7178**, 1.7 points over hybrid and
+>   0.5 over dense, but at 19.8 s p95 per query on 4 CPU cores it is for GPU
+>   deployments (`NEURALSEARCH_RERANK_MODEL=BAAI/bge-reranker-base`). The 0.5-point
+>   gain over dense is the size the SPLADE comparison below found inside its
+>   confidence interval; this run did not compute one.
 > - The graph helps nDCG slightly over hybrid (0.7028 vs 0.7009) at 9x the
 >   latency, and ties hybrid on Recall@100 (0.9617) after the entity filter in
 >   [`docs/WRITEUP.md`](docs/WRITEUP.md). The default blank extractor stays:
@@ -362,21 +374,35 @@ python benchmarks/evaluate_splade.py --datasets scifact \
 
 ### FiQA
 
-BEIR FiQA: 57,638 documents, 648 test queries.
+BEIR FiQA: 57,638 documents, 648 test queries. Measured on 2026-12-16 by the
+[benchmark workflow](.github/workflows/benchmark.yml) on a GitHub-hosted runner
+(4-core Intel Xeon Platinum 8573C, no GPU), [run 49813037854](https://github.com/Rameshwor34/neuralsearch-graphrag/actions/runs/49813037854). The
+full log excerpt is in [`results/fiqa/RUN_2026-12-16.md`](results/fiqa/RUN_2026-12-16.md).
 
 | Config | nDCG@10 | Recall@100 | MRR@10 | p95 (ms) | Index (MB) |
 |---|---:|---:|---:|---:|---:|
-| bm25 | 0.2322 | 0.4930 | 0.2872 | 15.6 | 82.9 |
-| dense-bge-small-* | not run | — | — | — | — |
-| hybrid-rrf | not run | — | — | — | — |
+| bm25 | 0.2321 | 0.4938 | 0.2865 | 3.0 | 83.0 |
+| dense-bge-small-flat | **0.4035** | **0.6963** | **0.4879** | 139.3 | 88.5 |
+| dense-bge-small-hnswlib | 0.4017 | 0.6861 | 0.4871 | 20.3 | 103.3 |
+| dense-bge-small-own-hnsw (C++) | 0.4024 | 0.6939 | 0.4866 | 21.4 | 123.4 |
+| hybrid-rrf | 0.3504 | 0.6828 | 0.4246 | 138.8 | — |
+| hybrid-rrf-rerank | 0.3744 | 0.6209 | 0.4447 | 2530.0 | — |
 
-The dense rows are missing, not hidden: encoding 57,638 documents ran at 2.7
-documents/s on this CPU (about 6 hours), so the run was stopped. The BM25 row is
-real and matches the published BEIR baseline (~0.236 nDCG@10). The script is the
-same one that produced SciFact; on a GPU it is a few minutes:
+On FiQA, **dense retrieval alone is best**. BM25 is far weaker here than on
+SciFact (0.23 against 0.40), and plain RRF gives it equal weight, so hybrid
+loses 5.3 points of nDCG@10 to dense. The MS MARCO cross-encoder wins back 2.4
+of those points over hybrid but still sits below dense, at 2.5 s p95 per query
+on CPU. As on SciFact, neither fusion nor reranking beats dense alone. The
+own C++ HNSW keeps 99.7 % of the flat nDCG@10 at about a sixth of its p95,
+and slightly beats hnswlib on recall at the default `ef`.
+
+Encoding the corpus took about 43 minutes on the runner's 4 cores. The earlier
+laptop BM25 run (0.2322 nDCG@10) agrees with this one, and both match the
+published BEIR baseline (~0.236). To rerun it, open **Actions → Benchmark →
+Run workflow** with datasets `fiqa`, or locally:
 
 ```bash
-python benchmarks/run_benchmark.py --datasets fiqa --modes bm25,dense,hybrid
+python benchmarks/run_benchmark.py --datasets fiqa --modes bm25,dense,hybrid,rerank --skip-graph
 ```
 
 ### Multi-hop: HotpotQA subset
@@ -789,6 +815,7 @@ the service runs the same check before it loads anything, and warns about
 | `NEURALSEARCH_DATASET` | `scifact` | BEIR dataset to load when no corpus is set |
 | `NEURALSEARCH_MODEL` | `bge-small-en-v1.5` | dense encoder; `multilingual-e5-small` for documents that are not in English |
 | `NEURALSEARCH_MODEL_REVISION` | pinned commit | Hugging Face commit, tag or branch for that encoder; the embedding cache is rebuilt when it changes |
+| `NEURALSEARCH_RERANK_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` | cross-encoder for `rerank` mode; `BAAI/bge-reranker-base` ranks SciFact better but takes about 20 s per query on 4 CPU cores, so use it with a GPU |
 | `NEURALSEARCH_DEVICE` | `auto` | `cpu`, `cuda` or `auto` |
 | `NEURALSEARCH_TOKENIZER` | `unicode` | words for BM25 and highlights: `unicode` reads every script (accents and case folded, Chinese and Japanese in character pairs); `ascii` keeps only `a-z` and `0-9` |
 | `NEURALSEARCH_DENSE_INDEX` | `auto` | `auto` searches exactly below 50k passages and uses the C++ HNSW above; or force `flat`, `own-hnsw`, `hnswlib`, `faiss-flat`, `faiss-hnsw` |
@@ -838,7 +865,7 @@ python scripts/dev.py check --coverage    # lint, format, mypy, suite and covera
 | `docker` | builds the image, then end-to-end checks against a running container: customer corpus, run-time documents, observability, filters and highlights, Nepali and Chinese keyword search, a **load test** ([`load_test.py`](benchmarks/load_test.py): 400 BM25 searches at 16 at a time and 200 hybrid searches at 8, no failures allowed, p95 under 1 s and 3 s) and pinned model revisions |
 
 No model, GPU or dataset download is needed outside the Docker job. In the
-`test` job the suite collects 425 tests: **420 pass and 5 skip**. The skips guard
+`test` job the suite collects 426 tests: **421 pass and 5 skip**. The skips guard
 optional parts that job does not install:
 
 | Skipped | Count | Missing |
@@ -893,8 +920,8 @@ With the `dev`, `graph`, `splade` and `ui` extras installed they run too. What e
 
 | | Milestone | Outcome |
 |:---:|---|---|
-| ✅ | **M1** BM25 (own) and dense baselines on SciFact and FiQA | SciFact complete; FiQA BM25 only (dense blocked by CPU throughput) |
-| ✅ | **M2** Hybrid RRF and cross-encoder rerank, ablation table | measured; the reranker loses nDCG on SciFact, reported as a negative result |
+| ✅ | **M1** BM25 (own) and dense baselines on SciFact and FiQA | both complete; FiQA dense, hybrid and rerank measured on a GitHub runner on 2026-12-16 |
+| ✅ | **M2** Hybrid RRF and cross-encoder rerank, ablation table | measured; the default MiniLM reranker loses nDCG on SciFact and FiQA, `bge-reranker-base` gains on SciFact but is too slow for CPU serving |
 | ✅ | **M3** Own HNSW (Python, then C++) vs hnswlib | the C++ core is faster than hnswlib at equal recall |
 | ✅ | **M4** GraphRAG: entities, communities, multi-hop on HotpotQA | small gains at depth, reported as measured |
 | ✅ | **M5** FastAPI service, demo UI, write-up | [`docs/WRITEUP.md`](docs/WRITEUP.md) |
@@ -921,7 +948,7 @@ What is still open and what blocks it. Details are in
 |---|---|---|
 | Incremental ingestion | mostly done | the documents API adds, replaces and deletes at run time; BM25, vectors and the graph change in place and changes survive restarts. The graph keeps edge weights from build time for passages that were already there |
 | Answer faithfulness | blocked on data | a reference question/answer set or a fixed-judge protocol |
-| FiQA dense and hybrid | blocked on hardware | about 6 hours of CPU encoding, minutes on a GPU with the same script |
+| Fusion weights | open | hybrid loses to dense on FiQA (0.3504 against 0.4035); a weighted RRF tuned on a held-out split, checked on SciFact and FiQA |
 | Graph on FiQA | measured, not worth it yet | a faster or better extractor (`en_core_web_sm` would take about 1.9 hours for +0.001 nDCG) |
 | HNSW thread sweep | open | a synthetic rerun on an idle machine; real SciFact vectors already favour all 20 threads |
 | Late interaction and a larger corpus | idea | a ColBERT-style fusion member; an MS MARCO passage subset behind the same interface |
@@ -971,6 +998,7 @@ a paid product.
 |---|---|
 | dense retrieval (default) | [`BAAI/bge-small-en-v1.5`](https://huggingface.co/BAAI/bge-small-en-v1.5) |
 | reranking (default) | [`cross-encoder/ms-marco-MiniLM-L-6-v2`](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) |
+| reranking (optional) | [`BAAI/bge-reranker-base`](https://huggingface.co/BAAI/bge-reranker-base) |
 | learned sparse retrieval | [`naver/splade-cocondenser-ensembledistil`](https://huggingface.co/naver/splade-cocondenser-ensembledistil) |
 | other dense options | [`BAAI/bge-base-en-v1.5`](https://huggingface.co/BAAI/bge-base-en-v1.5), [`intfloat/e5-small-v2`](https://huggingface.co/intfloat/e5-small-v2), [`intfloat/multilingual-e5-small`](https://huggingface.co/intfloat/multilingual-e5-small) |
 | entity extraction (optional) | spaCy [`en_core_web_sm`](https://spacy.io/models/en#en_core_web_sm) |

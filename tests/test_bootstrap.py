@@ -48,7 +48,8 @@ class FakeRunner:
 
     fail: ClassVar[dict[str, Exception]] = {}
 
-    def __init__(self, corpus, model, device, **_options) -> None:
+    def __init__(self, corpus, model, device, **options) -> None:
+        self.options = options
         self.name = "fake"
         self.doc_ids = list(TEXTS)
         self.text_by_id = dict(TEXTS)
@@ -114,3 +115,17 @@ def test_documents_added_at_run_time_reach_hybrid_through_dense(runner):
     inner = hybrid.__dict__.get("_inner", hybrid)
     dense_part = next(p for p in inner.retrievers if isinstance(p, DenseRetriever))
     assert "t1#0" in dense_part.corpus_ids or "t1" in dense_part.corpus_ids
+
+
+def test_rerank_model_setting_reaches_the_runner(runner, monkeypatch):
+    built = []
+    monkeypatch.setattr(
+        "neuralsearch.bench.pipeline.BenchmarkRunner",
+        lambda *a, **kw: built.append(FakeRunner(*a, **kw)) or built[-1],
+    )
+    bootstrap.build_service(dataset="fake", include_graph=False, include_rerank=False)
+    assert built[-1].options["rerank_model"] == "cross-encoder/ms-marco-MiniLM-L-6-v2"
+
+    monkeypatch.setenv("NEURALSEARCH_RERANK_MODEL", "BAAI/bge-reranker-base")
+    bootstrap.build_service(dataset="fake", include_graph=False, include_rerank=False)
+    assert built[-1].options["rerank_model"] == "BAAI/bge-reranker-base"
