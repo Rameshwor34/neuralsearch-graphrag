@@ -7,6 +7,7 @@ so it only rescoring the first ``depth`` candidates from a cheap retriever.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 from typing import Any
 
@@ -15,6 +16,11 @@ import numpy as np
 from neuralsearch.models import pinned_revision
 
 DEFAULT_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+
+
+#: Loaded cross-encoders, shared by rerankers with the same settings.
+_MODELS: dict[tuple[Any, ...], Any] = {}
+_MODELS_LOCK = threading.Lock()
 
 
 class CrossEncoderReranker:
@@ -61,14 +67,20 @@ class CrossEncoderReranker:
     @property
     def model(self) -> Any:
         if self._model is None:
-            from sentence_transformers import CrossEncoder
+            key = (self.model_name, self.revision, self.device, self.max_length)
+            with _MODELS_LOCK:
+                model = _MODELS.get(key)
+                if model is None:
+                    from sentence_transformers import CrossEncoder
 
-            self._model = CrossEncoder(
-                self.model_name,
-                device=self.device,
-                max_length=self.max_length,
-                revision=self.revision,
-            )
+                    model = CrossEncoder(
+                        self.model_name,
+                        device=self.device,
+                        max_length=self.max_length,
+                        revision=self.revision,
+                    )
+                    _MODELS[key] = model
+            self._model = model
         return self._model
 
     @property

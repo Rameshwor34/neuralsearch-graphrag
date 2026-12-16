@@ -71,6 +71,14 @@ SETTINGS: tuple[Setting, ...] = (
         example="/app/corpus",
     ),
     _s("CORPUS_NAME", "", "str", "label for the corpus in /health and cache names", "corpus"),
+    _s(
+        "COLLECTIONS",
+        "",
+        "str",
+        "folder whose subfolders and files are served as extra named collections",
+        "corpus",
+        example="/app/collections",
+    ),
     _s("CHUNK_WORDS", "300", "int", "words per passage for long documents", "corpus", minimum=20),
     _s("CHUNK_OVERLAP", "50", "int", "words shared by neighbouring passages", "corpus", minimum=0),
     _s("DATASET", "scifact", "str", "BEIR benchmark to load when no corpus is set", "corpus"),
@@ -219,6 +227,13 @@ SETTINGS: tuple[Setting, ...] = (
         secret=True,
     ),
     _s("ADMIN_KEYS_FILE", "", "file", "file with one admin key per line", "access"),
+    _s(
+        "COLLECTION_KEYS_FILE",
+        "",
+        "file",
+        "lines of '<collection> <key>': only those keys and admin keys may use that collection",
+        "access",
+    ),
     _s(
         "OPEN_WRITES",
         "",

@@ -1,24 +1,37 @@
-"""FastAPI application: /search, /explain, /health, /metrics and the demo UI."""
+"""FastAPI application: /search, /explain, /health, /metrics and the demo UI.
+
+Every search, answer and document route takes an optional ``collection``
+(``default`` when left out); see ``neuralsearch.api.collections``.
+"""
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import threading
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field, model_validator
 
 from neuralsearch import __version__
 from neuralsearch import settings as cfg
+from neuralsearch.api.collections import (
+    DEFAULT,
+    NAME_PATTERN,
+    CollectionRegistry,
+    collection_builder,
+    discover,
+    read_collection_keys,
+)
 from neuralsearch.api.observability import HttpMetrics, RequestContext, configure_logging
-from neuralsearch.api.security import Guard, SecuritySettings
+from neuralsearch.api.security import Guard, SecuritySettings, _matches, _presented_key
 from neuralsearch.api.service import MAX_WINDOW, MODES, SearchService
 from neuralsearch.api.store import MAX_TEXT_CHARS, DocumentError, NewDocument
 
@@ -27,6 +40,14 @@ logger = logging.getLogger("neuralsearch.api")
 
 
 FilterValue = str | int | float | bool | None
+
+
+def collection_field() -> Any:
+    return Field(default=DEFAULT, pattern=NAME_PATTERN, description="collection to use")
+
+
+def collection_query() -> Any:
+    return Query(default=DEFAULT, pattern=NAME_PATTERN, description="collection to use")
 
 
 class SearchRequest(BaseModel):
@@ -40,6 +61,7 @@ class SearchRequest(BaseModel):
         description="keep results whose fields equal these values (a list means any of them)",
     )
     highlights: bool = True
+    collection: str = collection_field()
 
     @model_validator(mode="after")
     def _window(self) -> SearchRequest:
@@ -52,12 +74,14 @@ class CompareRequest(BaseModel):
     query: str = Field(min_length=1, max_length=1000)
     k: int = Field(default=5, ge=1, le=50)
     modes: list[str] | None = Field(default=None, max_length=len(MODES))
+    collection: str = collection_field()
 
 
 class AnswerRequest(BaseModel):
     query: str = Field(min_length=1, max_length=1000)
     mode: str | None = None
     k: int = Field(default=20, ge=1, le=100)
+    collection: str = collection_field()
 
 
 class DocumentIn(BaseModel):
@@ -69,6 +93,7 @@ class DocumentIn(BaseModel):
 
 class DocumentsRequest(BaseModel):
     documents: list[DocumentIn] = Field(min_length=1, max_length=256)
+    collection: str = collection_field()
 
 
 class ServiceHolder:
@@ -98,16 +123,22 @@ class ServiceHolder:
         else:
             self.status = "unavailable"
 
-    def start(self) -> None:
-        """Start the build in a daemon thread; a no-op after the first call."""
+    def queue(self) -> bool:
+        """Mark the build as started; False when there is nothing to start."""
         with self._lock:
             if self.status != "idle":
-                return
+                return False
             self.status = "starting"
             self.started_at = time.time()
-        threading.Thread(target=self._build, name="neuralsearch-build", daemon=True).start()
+            return True
 
-    def _build(self) -> None:
+    def start(self) -> None:
+        """Start the build in a daemon thread; a no-op after the first call."""
+        if self.queue():
+            threading.Thread(target=self.build, name="neuralsearch-build", daemon=True).start()
+
+    def build(self) -> None:
+        """Build now, in this thread (after ``queue``)."""
         assert self.builder is not None
         try:
             service = self.builder()
@@ -168,6 +199,8 @@ def create_app(
     bootstrap: bool = True,
     security: SecuritySettings | None = None,
     builder: Callable[[], SearchService] | None = None,
+    collections: Mapping[str, SearchService | Callable[[], SearchService]] | None = None,
+    collection_keys: Mapping[str, frozenset[str]] | None = None,
 ) -> FastAPI:
     """Build the app.
 
@@ -175,24 +208,56 @@ def create_app(
     so the process answers ``/health/live`` at once and ``/health/ready`` turns
     200 when search works. Pass ``service`` to inject a ready stub, ``builder``
     to replace the default build, and ``security`` to override the
-    environment's access settings (all used by the tests).
+    environment's access settings (all used by the tests). ``collections``
+    adds named collections (a ready service or a builder each) and
+    ``collection_keys`` limits who may use them; by default both come from
+    ``NEURALSEARCH_COLLECTIONS`` and ``NEURALSEARCH_COLLECTION_KEYS_FILE``.
     """
 
     holder = ServiceHolder(service, builder or (_default_builder if bootstrap else None))
+    holders: dict[str, ServiceHolder] = {DEFAULT: holder}
+    if collections is None and bootstrap and cfg.value("NEURALSEARCH_COLLECTIONS"):
+        collections = {
+            name: collection_builder(name, source)
+            for name, source in discover(cfg.value("NEURALSEARCH_COLLECTIONS")).items()
+        }
+    for name, item in (collections or {}).items():
+        if isinstance(item, SearchService):
+            holders[name] = ServiceHolder(item, None)
+        else:
+            holders[name] = ServiceHolder(None, item)
+    if collection_keys is None and cfg.value("NEURALSEARCH_COLLECTION_KEYS_FILE"):
+        collection_keys = read_collection_keys(cfg.value("NEURALSEARCH_COLLECTION_KEYS_FILE"))
+    registry = CollectionRegistry(holders, collection_keys)
     try:
         guard = Guard(security)
     except cfg.SettingsError:
         cfg.check()  # an access setting is bad: report every bad setting, not just it
         raise
+    if registry.keys:
+        # Collection keys are API keys too, so listing one is enough to use it.
+        extra = frozenset().union(*registry.keys.values())
+        guard = Guard(dataclasses.replace(guard.settings, api_keys=guard.settings.api_keys | extra))
     http_metrics = HttpMetrics()
-    get_service = holder.get
+
+    def key_matcher(request: Request) -> Callable[[frozenset[str]], bool]:
+        presented = _presented_key(request) or ""
+        admin = guard.settings.admin_keys
+        return lambda keys: _matches(presented, keys | admin)
+
+    def service_for(request: Request, name: str = DEFAULT) -> SearchService:
+        """The ready service of collection ``name`` for this caller (404 / 503 if not)."""
+        return registry.get(name, key_matcher(request))
+
+    def get_service() -> SearchService:
+        return holder.get()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if bootstrap:  # the served app; tests that inject a service keep pytest's logging
             configure_logging()
         if not cfg.value("NEURALSEARCH_LAZY_START"):
-            holder.start()
+            registry.start()
         yield
 
     app = FastAPI(
@@ -203,6 +268,7 @@ def create_app(
     )
     app.state.get_service = get_service
     app.state.service_holder = holder
+    app.state.collections = registry
     app.state.guard = guard
     app.state.http_metrics = http_metrics
     if guard.settings.cors_origins:
@@ -225,6 +291,8 @@ def create_app(
             "version": __version__,
             "auth": "api-key" if guard.settings.auth_enabled else "none",
         }
+        if len(registry.holders) > 1:
+            info["collections"] = registry.describe()
         if holder.service is None:
             return {**info, "modes": []}
         return {**info, **holder.service.snapshot()}
@@ -238,7 +306,12 @@ def create_app(
     def ready() -> JSONResponse:
         """Readiness: 200 only once searches can be served; 503 with the reason otherwise."""
         info = holder.describe()
-        return JSONResponse(info, status_code=200 if holder.status == "ready" else 503)
+        if len(registry.holders) == 1:
+            return JSONResponse(info, status_code=200 if holder.status == "ready" else 503)
+        info["collections"] = {name: entry["status"] for name, entry in registry.describe().items()}
+        if not registry.ready and info["status"] == "ok":
+            info["status"] = "starting"
+        return JSONResponse(info, status_code=200 if registry.ready else 503)
 
     # Every route below needs an API key when keys are configured, counts against
     # the caller's rate limit, and runs its blocking work through the guard's
@@ -246,14 +319,21 @@ def create_app(
     protected = APIRouter(dependencies=[Depends(guard)])
 
     @protected.get("/modes")
-    async def modes() -> dict[str, list[str]]:
-        service = await guard.run(get_service)
+    async def modes(http: Request, collection: str = collection_query()) -> dict[str, list[str]]:
+        service = await guard.run(lambda: service_for(http, collection))
         return {"available": list(MODES), "loaded": service.modes}
 
+    @protected.get("/collections")
+    async def list_collections(http: Request) -> dict[str, Any]:
+        """The collections this caller may use, with build state and size."""
+        matches = key_matcher(http)
+        names = [n for n in registry.names if registry.allowed(n, matches)]
+        return {"collections": registry.describe(names)}
+
     @protected.post("/search")
-    async def search(request: SearchRequest) -> dict[str, Any]:
+    async def search(request: SearchRequest, http: Request) -> dict[str, Any]:
         def work() -> dict[str, Any]:
-            return get_service().search(
+            return service_for(http, request.collection).search(
                 request.query,
                 mode=request.mode,
                 k=request.k,
@@ -269,9 +349,11 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(detail)) from exc
 
     @protected.post("/compare")
-    async def compare(request: CompareRequest) -> dict[str, Any]:
+    async def compare(request: CompareRequest, http: Request) -> dict[str, Any]:
         def work() -> dict[str, Any]:
-            return get_service().compare(request.query, k=request.k, modes=request.modes)
+            return service_for(http, request.collection).compare(
+                request.query, k=request.k, modes=request.modes
+            )
 
         try:
             return await guard.run(work)
@@ -280,16 +362,22 @@ def create_app(
 
     @protected.get("/explain")
     async def explain(
+        http: Request,
         query: str = Query(min_length=1, max_length=1000),
         doc_id: str | None = Query(default=None, max_length=512),
         k: int = Query(default=10, ge=1, le=50),
+        collection: str = collection_query(),
     ) -> dict[str, Any]:
-        return await guard.run(lambda: get_service().explain(query, doc_id=doc_id, k=k))
+        return await guard.run(
+            lambda: service_for(http, collection).explain(query, doc_id=doc_id, k=k)
+        )
 
     @protected.post("/answer")
-    async def answer(request: AnswerRequest) -> dict[str, Any]:
+    async def answer(request: AnswerRequest, http: Request) -> dict[str, Any]:
         def work() -> dict[str, Any]:
-            return get_service().answer(request.query, mode=request.mode, k=request.k)
+            return service_for(http, request.collection).answer(
+                request.query, mode=request.mode, k=request.k
+            )
 
         try:
             return await guard.run(work)
@@ -297,17 +385,23 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @protected.get("/communities")
-    async def communities(limit: int = Query(default=10, ge=1, le=20)) -> dict[str, Any]:
+    async def communities(
+        http: Request,
+        limit: int = Query(default=10, ge=1, le=20),
+        collection: str = collection_query(),
+    ) -> dict[str, Any]:
         try:
-            found = await guard.run(lambda: get_service().communities(limit=limit))
+            found = await guard.run(lambda: service_for(http, collection).communities(limit=limit))
         except KeyError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         return {"communities": found}
 
     @protected.get("/documents/{doc_id:path}")
-    async def get_document(doc_id: str) -> dict[str, Any]:
+    async def get_document(
+        doc_id: str, http: Request, collection: str = collection_query()
+    ) -> dict[str, Any]:
         try:
-            found = await guard.run(lambda: get_service().get_document(doc_id))
+            found = await guard.run(lambda: service_for(http, collection).get_document(doc_id))
         except DocumentError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if found is None:
@@ -320,7 +414,7 @@ def create_app(
     writes = APIRouter(dependencies=[Depends(guard.write_access)])
 
     @writes.post("/documents")
-    async def add_documents(request: DocumentsRequest) -> dict[str, Any]:
+    async def add_documents(request: DocumentsRequest, http: Request) -> dict[str, Any]:
         """Add documents, or replace those whose id already exists."""
         docs = [
             NewDocument(id=d.id, text=d.text, title=d.title, metadata=d.metadata)
@@ -328,17 +422,19 @@ def create_app(
         ]
         try:
             return await guard.run(
-                lambda: get_service().add_documents(docs),
+                lambda: service_for(http, request.collection).add_documents(docs),
                 timeout_s=guard.settings.write_timeout_s,
             )
         except DocumentError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @writes.delete("/documents/{doc_id:path}")
-    async def delete_document(doc_id: str) -> dict[str, Any]:
+    async def delete_document(
+        doc_id: str, http: Request, collection: str = collection_query()
+    ) -> dict[str, Any]:
         try:
             removed = await guard.run(
-                lambda: get_service().delete_document(doc_id),
+                lambda: service_for(http, collection).delete_document(doc_id),
                 timeout_s=guard.settings.write_timeout_s,
             )
         except DocumentError as exc:
@@ -369,6 +465,14 @@ def create_app(
             lines.append(
                 f'neuralsearch_service_state{{state="{state}"}} {int(holder.status == state)}'
             )
+        if len(registry.holders) > 1:
+            lines += [
+                "# HELP neuralsearch_collection_ready 1 when the collection can serve searches.",
+                "# TYPE neuralsearch_collection_ready gauge",
+            ]
+            for name in registry.names:
+                ready_now = int(registry.holders[name].status == "ready")
+                lines.append(f'neuralsearch_collection_ready{{collection="{name}"}} {ready_now}')
         text = "\n".join(lines) + "\n"
         if holder.status == "ready" and holder.service is not None:
             text += holder.service.prometheus()
