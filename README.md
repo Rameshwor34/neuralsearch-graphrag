@@ -46,8 +46,9 @@ corpus with fixed queries and fixed seeds.
 | Best SciFact nDCG@10 | **0.7192** dense + SPLADE RRF (dense alone 0.7127, BM25 0.6611; the gain over dense is inside the CI) | [`splade_comparison.json`](results/scifact/splade_comparison.json) |
 | Own C++ HNSW | recall **1.0000** at `ef=80`, 1600 qps (hnswlib 0.9967, 1522 qps) | [`hnsw_sweep.json`](results/scifact/hnsw_sweep.json) |
 | Parallel C++ build | 11.7 s → **1.02 s** on SciFact vectors (hnswlib 0.65 s) | [`docs/PROGRESS.md`](docs/PROGRESS.md#t3b-closing-the-gap-to-hnswlib-2026-12-13) |
-| Multi-hop (HotpotQA) | SF@2 **0.550 → 0.626** from BM25 to hybrid | [`multihop.json`](results/hotpotqa-mini/multihop.json) |
-| Query router | beats hybrid and always-graph on nDCG@10 while running the graph on about 35–50 % of queries | [`query_routing.json`](results/query_routing.json) |
+| Multi-hop (HippoRAG 2 sets) | Recall@5 85.3 / 70.8 / 52.4 on HotpotQA / 2Wiki / MuSiQue; graph title links lift 2Wiki Recall@100 **82.1 → 98.0** | [`RUN_2026-12-16.md`](results/multihop/RUN_2026-12-16.md) |
+| Weighted fusion | FiQA nDCG@10 **0.3504 → 0.4139** (dense 0.4035); beats dense on all three multi-hop sets, Holm p ≤ 0.0006 | [Fusion weights](#fusion-weights) |
+| Query router | no learned or margin router beats always-hybrid on 3 × 1,000 questions (Holm p > 0.05); a perfect router would gain ≤ 0.5 points | [Query routing](#query-routing) |
 | Cited answers | citation precision **0.625** (95 % CI 0.566–0.684), 12 % refused | [`answer_eval.json`](results/scifact/answer_eval.json) |
 | Reranker choice | the MS MARCO cross-encoder **lowers** SciFact nDCG@10 (0.6954 vs 0.7009 hybrid); `bge-reranker-base` raises it to **0.7178**, at 19.8 s p95 per query on CPU | [`RUN_2026-12-16.md`](results/scifact/RUN_2026-12-16.md) |
 
@@ -97,7 +98,7 @@ flowchart LR
         ENC["Encoder<br/>bge-small / e5-small"]
         ANN["ANN index<br/>flat · FAISS · hnswlib · own HNSW"]
         SP["SPLADE<br/>sparse dot product"]
-        RRF{{"RRF fusion"}}
+        RRF{{"Weighted fusion<br/>min-max, dense 0.7"}}
         RR["Cross-encoder<br/>rerank"]
         RT{"Router<br/>top-2 margin"}
         GR["GraphRAG<br/>k-hop + personalised PageRank"]
@@ -464,6 +465,33 @@ No router differs from always-hybrid (Holm p > 0.05). Even a perfect router gain
 point, because the graph rarely changes the top ten. An earlier 250-question run showed the
 margin router ahead by 0.2 to 0.4 points; at 1,000 questions with significance tests that gain
 is gone, and the router stays an opt-in module.
+
+### Fusion weights
+
+Plain RRF gives BM25 and dense equal say. Where BM25 is weak, as on FiQA, that drags hybrid
+below dense alone. [`benchmarks/fusion_study.py`](benchmarks/fusion_study.py) learns the dense
+weight on four folds and tests it on the fifth (5-fold cross-validation, so no query is scored by
+a weight it helped pick), for RRF and for min-max score fusion (CC).
+
+| nDCG@10 | dense | RRF equal | RRF tuned | CC equal | CC tuned | dense weight picked (CC) |
+|---|---:|---:|---:|---:|---:|---|
+| SciFact | 0.7127 | 0.7013 | 0.7090 | 0.7267 | 0.7240 | 0.6–0.7 |
+| FiQA | 0.4035 | 0.3504 | 0.4104 | 0.3811 | **0.4139** | 0.7–0.8 |
+| NFCorpus | 0.3455 | 0.3532 | 0.3531 | 0.3506 | 0.3532 | 0.6–0.8 |
+| HotpotQA (1k) | 0.8590 | 0.8454 | 0.8661 | 0.8625 | **0.8700** | 0.6–0.8 |
+| 2Wiki (1k) | 0.7750 | 0.7741 | 0.7789 | 0.7784 | **0.7830** | 0.7 |
+| MuSiQue (1k) | 0.5554 | 0.5735 | 0.5796 | 0.5946 | **0.5983** | 0.6 |
+
+Weighted fusion closes the FiQA gap (0.3504 → 0.4139, above dense) and beats dense on every
+multi-hop set, significantly (Holm p ≤ 0.0006; +4.3 points on MuSiQue). The
+picked weight sits between 0.6 and 0.8 everywhere, so the service now fuses with CC at a fixed
+dense weight of 0.7 (`NEURALSEARCH_HYBRID_FUSION`, `NEURALSEARCH_HYBRID_DENSE_WEIGHT`). The
+benchmark tables above keep their `hybrid-rrf` rows, which are equal-weight RRF. Run ids and
+every test: [`results/multihop/RUN_2026-12-16.md`](results/multihop/RUN_2026-12-16.md).
+
+```bash
+python benchmarks/fusion_study.py --datasets scifact,fiqa,nfcorpus
+```
 
 ### Answers: citation precision on SciFact
 
@@ -835,6 +863,8 @@ the service runs the same check before it loads anything, and warns about
 | `NEURALSEARCH_DEVICE` | `auto` | `cpu`, `cuda` or `auto` |
 | `NEURALSEARCH_TOKENIZER` | `unicode` | words for BM25 and highlights: `unicode` reads every script (accents and case folded, Chinese and Japanese in character pairs); `ascii` keeps only `a-z` and `0-9` |
 | `NEURALSEARCH_DENSE_INDEX` | `auto` | `auto` searches exactly below 50k passages and uses the C++ HNSW above; or force `flat`, `own-hnsw`, `hnswlib`, `faiss-flat`, `faiss-hnsw` |
+| `NEURALSEARCH_HYBRID_FUSION` | `weighted` | how `hybrid` merges BM25 and dense: `weighted` (min-max score fusion) or `rrf` (reciprocal rank fusion); see [Fusion](#fusion-weights) |
+| `NEURALSEARCH_HYBRID_DENSE_WEIGHT` | `0.7` | dense share of the fusion, from 0 (BM25 only) to 1 (dense only); cross-validation picked 0.6 to 0.8 on all six benchmark sets |
 | `NEURALSEARCH_HNSW_M` / `NEURALSEARCH_HNSW_EF_CONSTRUCTION` / `NEURALSEARCH_HNSW_EF` | `32` / `200` / `80` | HNSW graph degree, build effort and search effort (`ef=80` gave recall 1.0 on SciFact) |
 | `NEURALSEARCH_SPLADE` | off | `1` adds the `splade` mode (needs torch, downloads a 440 MB model, covers the start-up corpus only) |
 | `NEURALSEARCH_QUERY_BATCH` | `32` | most queries encoded together when requests arrive at once; `1` turns batching off |
@@ -954,6 +984,7 @@ kept:
 | ➖ | Query-type routing | ahead on two small sets; on the 1,000-question sets no router beats always-hybrid (see [Query routing](#query-routing)) |
 | ✅ | HippoRAG 2 multi-hop sets | 3 × 1,000 questions with full corpora; BM25 within 3.6 points of the published numbers |
 | ✅ | Title links in the graph | 2Wiki Recall@100 82.1 → 98.0 with no model; top-5 unchanged |
+| ✅ | Weighted fusion | cross-validated dense weight 0.6–0.8 on six sets; FiQA 0.3504 → 0.4139 (dense 0.4035); now the served default (see [Fusion weights](#fusion-weights)) |
 | ✅ | Significance tests | paired bootstrap and randomisation tests, Holm-corrected, in every report table |
 | ✅ | SPLADE learned sparse retrieval | best point estimate on SciFact as an RRF member |
 | ➖ | Snowball stemming for coverage | measured and **not shipped**: it lowers citation precision |
@@ -967,7 +998,6 @@ What is still open and what blocks it. Details are in
 |---|---|---|
 | Incremental ingestion | mostly done | the documents API adds, replaces and deletes at run time; BM25, vectors and the graph change in place and changes survive restarts. The graph keeps edge weights from build time for passages that were already there |
 | Answer faithfulness | blocked on data | a reference question/answer set or a fixed-judge protocol |
-| Fusion weights | open | hybrid loses to dense on FiQA (0.3504 against 0.4035); a weighted RRF tuned on a held-out split, checked on SciFact and FiQA |
 | Graph on FiQA | measured, not worth it yet | a faster or better extractor (`en_core_web_sm` would take about 1.9 hours for +0.001 nDCG) |
 | HNSW thread sweep | open | a synthetic rerun on an idle machine; real SciFact vectors already favour all 20 threads |
 | Late interaction and a larger corpus | idea | a ColBERT-style fusion member; an MS MARCO passage subset behind the same interface |

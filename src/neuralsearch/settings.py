@@ -131,6 +131,25 @@ SETTINGS: tuple[Setting, ...] = (
         "models",
         choices=("unicode", "ascii"),
     ),
+    _s(
+        "HYBRID_FUSION",
+        "weighted",
+        "choice",
+        "how hybrid mode merges BM25 and dense: weighted (min-max score fusion, "
+        "measured default) or rrf (reciprocal rank fusion)",
+        "models",
+        choices=("weighted", "rrf"),
+    ),
+    _s(
+        "HYBRID_DENSE_WEIGHT",
+        "0.7",
+        "float",
+        "dense share of the hybrid fusion (0 is BM25 only, 1 is dense only); "
+        "0.6 to 0.8 won on all six benchmark sets",
+        "models",
+        minimum=0.0,
+        maximum=1.0,
+    ),
     _s("HNSW_M", "32", "int", "HNSW graph degree", "models", minimum=2),
     _s("HNSW_EF_CONSTRUCTION", "200", "int", "HNSW build effort", "models", minimum=1),
     _s(
