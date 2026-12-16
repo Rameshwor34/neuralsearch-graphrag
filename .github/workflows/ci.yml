@@ -79,10 +79,11 @@ jobs:
           # Start-up builds every mode in the background (downloads the encoder
           # and reranker); searches get 503 until /health/ready says 200.
           for i in $(seq 1 120); do
+            rm -f ready.json
             code=$(curl -s -o ready.json -w '%{http_code}' http://127.0.0.1:8001/health/ready || true)
-            test "$code" = 200 && break
-            cat ready.json 2>/dev/null; echo " ($code)"
-            grep -q '"failed"' ready.json 2>/dev/null && exit 1
+            if [ "$code" = 200 ]; then break; fi
+            echo "$(cat ready.json 2>/dev/null || true) ($code)"
+            if grep -q '"failed"' ready.json 2>/dev/null; then exit 1; fi
             sleep 5
           done
           curl -fsS http://127.0.0.1:8001/health/ready
