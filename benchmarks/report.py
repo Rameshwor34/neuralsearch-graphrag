@@ -7,6 +7,9 @@ Outputs
 * ``results/TABLES.md``   -- the main table, ablations and the HNSW sweep
 * ``results/recall_qps.png`` -- recall@10 versus QPS for every ANN backend
 * ``results/ablation.png``   -- RRF k and rerank depth sweeps
+* ``results/<dataset>/significance.json`` -- every config against the best one,
+  paired randomisation test with Holm correction, when the records hold
+  per-query values
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from neuralsearch.config import RESULTS_DIR  # noqa: E402
+from neuralsearch.eval.significance import Comparison, compare_records  # noqa: E402
 
 METRIC_KEYS = ["nDCG@10", "Recall@100", "MRR@10", "P@10"]
 
@@ -27,7 +31,7 @@ METRIC_KEYS = ["nDCG@10", "Recall@100", "MRR@10", "P@10"]
 def load_records(dataset_dir: Path) -> list[dict]:
     records = []
     for path in sorted(dataset_dir.glob("*.json")):
-        if path.name in {"hnsw_sweep.json", "ablation.json"}:
+        if path.name in {"hnsw_sweep.json", "ablation.json", "significance.json"}:
             continue
         data = json.loads(path.read_text(encoding="utf-8"))
         if "metrics" in data:
@@ -61,6 +65,52 @@ def main_table(records: list[dict], dataset: str) -> str:
             )
         )
     return f"### {dataset}\n\n{header}\n{sep}\n" + "\n".join(rows)
+
+
+def multihop_table(records: list[dict]) -> str:
+    """Recall@2 and Recall@5, the usual multi-hop retrieval metrics."""
+    rows = [r for r in records if "Recall@2" in r["metrics"]]
+    if not rows:
+        return ""
+    lines = ["| Config | Recall@2 | Recall@5 | Recall@100 |", "|---|---|---|---|"]
+    for record in sorted(rows, key=lambda r: -r["metrics"]["Recall@5"]):
+        m = record["metrics"]
+        lines.append(
+            f"| {record['config']} | {m['Recall@2']:.4f} | {m['Recall@5']:.4f} | "
+            f"{m.get('Recall@100', 0):.4f} |"
+        )
+    return "\n".join(lines)
+
+
+def significance(records: list[dict], metric: str = "nDCG@10") -> list[Comparison]:
+    """Every config with per-query values against the best one on ``metric``."""
+    scored = [r for r in records if r.get("per_query")]
+    if len(scored) < 2:
+        return []
+    best = max(scored, key=lambda r: r["metrics"].get(metric, 0))
+    return compare_records(scored, baseline=str(best["config"]), metric=metric)
+
+
+def significance_table(comparisons: list[Comparison]) -> str:
+    """Markdown rows: delta against the best config, its CI and the Holm p-value."""
+    if not comparisons:
+        return ""
+    first = comparisons[0]
+    lines = [
+        f"Against **{first.baseline}** on {first.metric}, {first.queries} queries; "
+        "paired randomisation test, 10,000 samples, Holm-corrected. "
+        "A row marked ✗ is significantly worse at 5 %.",
+        "",
+        "| Config | Δ | 95 % CI | p (Holm) | wins / losses / ties | |",
+        "|---|---|---|---|---|---|",
+    ]
+    for c in sorted(comparisons, key=lambda c: -c.delta):
+        mark = "✗" if c.significant and c.delta < 0 else ("✓" if c.significant else "=")
+        lines.append(
+            f"| {c.system} | {c.delta:+.4f} | {c.ci_low:+.4f} to {c.ci_high:+.4f} | "
+            f"{c.p_holm:.4f} | {c.wins} / {c.losses} / {c.ties} | {mark} |"
+        )
+    return "\n".join(lines)
 
 
 def sweep_table(sweep: dict) -> str:
@@ -184,6 +234,16 @@ def main() -> int:
         if records:
             sections.append(main_table(records, dataset_dir.name))
             sections.append("")
+            hops = multihop_table(records)
+            if hops:
+                sections.extend(["Multi-hop recall:", "", hops, ""])
+            comparisons = significance(records)
+            if comparisons:
+                sections.extend([significance_table(comparisons), ""])
+                (dataset_dir / "significance.json").write_text(
+                    json.dumps([c.as_dict() for c in comparisons], indent=2) + "\n",
+                    encoding="utf-8",
+                )
             provenance = records[0].get("provenance", {})
             hardware = provenance.get("hardware", {})
             sections.append(

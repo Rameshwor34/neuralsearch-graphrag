@@ -21,6 +21,12 @@ on:
       extra:
         description: Extra arguments for benchmarks/run_benchmark.py
         default: --skip-graph --skip-python-hnsw
+      prepare:
+        description: Arguments for scripts/prepare_multihop.py, run first (empty skips it)
+        default: ""
+      routing:
+        description: Arguments for benchmarks/evaluate_routing.py, run last (empty skips it)
+        default: ""
 
 permissions:
   contents: read
@@ -34,6 +40,8 @@ jobs:
       MODES: ${{ inputs.modes }}
       EXTRA: ${{ inputs.extra }}
       RERANK_MODEL: ${{ inputs.rerank_model }}
+      PREPARE: ${{ inputs.prepare }}
+      ROUTING: ${{ inputs.routing }}
     steps:
       - uses: actions/checkout@v4
 
@@ -57,9 +65,18 @@ jobs:
           path: |
             data
             cache
-          key: bench-${{ inputs.datasets }}-${{ inputs.rerank_model }}-${{ hashFiles('src/neuralsearch/models.py') }}
+          key: bench-${{ inputs.datasets }}-${{ inputs.rerank_model }}-${{ hashFiles('src/neuralsearch/models.py', 'scripts/prepare_multihop.py') }}
+
+      - name: Prepare multi-hop sets
+        if: inputs.prepare != ''
+        run: |
+          # PREPARE is split into separate arguments on purpose.
+          # shellcheck disable=SC2086
+          python scripts/prepare_multihop.py $PREPARE
+          cat data/beir/*/SOURCE.json 2>/dev/null || true
 
       - name: Run the benchmark
+        if: inputs.datasets != ''
         run: |
           lscpu | grep -E "Model name|^CPU\(s\)" || true
           args=(--datasets "$DATASETS" --modes "$MODES")
@@ -69,7 +86,15 @@ jobs:
           set -o pipefail
           python benchmarks/run_benchmark.py "${args[@]}" $EXTRA 2>&1 | tee benchmark.log
 
+      - name: Routing
+        if: inputs.routing != ''
+        run: |
+          # shellcheck disable=SC2086
+          set -o pipefail
+          python benchmarks/evaluate_routing.py $ROUTING 2>&1 | tee routing.log
+
       - name: Tables
+        if: inputs.datasets != ''
         run: |
           python benchmarks/report.py
           # The tables also go to the log and the run's summary page, so the
@@ -85,3 +110,5 @@ jobs:
           path: |
             results/
             benchmark.log
+            routing.log
+            data/beir/*/SOURCE.json

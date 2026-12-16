@@ -21,7 +21,12 @@ from neuralsearch.config import (
     hardware_info,
     write_json,
 )
-from neuralsearch.eval.metrics import evaluate, latency_stats
+from neuralsearch.eval.metrics import (
+    compact_per_query,
+    evaluate,
+    latency_stats,
+    per_query_metrics,
+)
 
 
 @runtime_checkable
@@ -69,6 +74,9 @@ class RunOutcome:
             "split": split,
             "top_k": top_k,
             "metrics": self.metrics(qrels),
+            # Per-query values make paired significance tests possible later
+            # without re-running the retriever (see neuralsearch.eval.significance).
+            "per_query": compact_per_query(per_query_metrics(self.run, qrels)),
             "latency": latency_stats(self.latencies_ms),
             "index": self.index_stats,
             "provenance": {
