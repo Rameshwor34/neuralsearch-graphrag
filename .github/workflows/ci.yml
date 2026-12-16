@@ -26,7 +26,7 @@ jobs:
       - name: Install dependencies (CPU only)
         run: |
           python -m pip install -U pip
-          python -m pip install -e ".[api]" numpy scipy requests tqdm networkx
+          python -m pip install -e ".[api,ingest]" numpy scipy requests tqdm networkx
           python -m pip install pytest hypothesis pytest-cov ruff mypy rank_bm25
 
       - name: Lint
@@ -64,6 +64,30 @@ jobs:
           test "$(docker exec ns id -u)" != "0"
           docker image ls neuralsearch:ci --format 'image size: {{.Size}}'
 
+      - name: End-to-end search over a customer corpus
+        run: |
+          mkdir -p ci-corpus/policies
+          printf 'Refunds are paid back to the original card within 14 days.' > ci-corpus/policies/refunds.md
+          printf 'Orders ship from Kathmandu within two working days.' > ci-corpus/shipping.txt
+          printf 'id,title,text\nwarranty,Warranty,Every kettle has a two year warranty.\n' > ci-corpus/faq.csv
+          chmod -R a+rX ci-corpus
+          docker run -d --name ns-corpus -p 8001:8000 \
+            -e NEURALSEARCH_CORPUS=/app/corpus -e NEURALSEARCH_CORPUS_NAME=ci-shop \
+            -v "$PWD/ci-corpus:/app/corpus:ro" neuralsearch:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8001/health && break; sleep 2; done
+          # The first search builds every mode (downloads the encoder and reranker).
+          curl -fsS --max-time 600 -X POST http://127.0.0.1:8001/search \
+            -H 'Content-Type: application/json' \
+            -d '{"query": "how long do refunds take", "mode": "bm25", "k": 1}' | tee search.json
+          python3 -c "import json; hits = json.load(open('search.json'))['results']; assert hits[0]['doc_id'] == 'policies/refunds.md', hits"
+          curl -fsS -X POST http://127.0.0.1:8001/search \
+            -H 'Content-Type: application/json' \
+            -d '{"query": "kettle guarantee", "mode": "hybrid", "k": 3}'
+          curl -fsS http://127.0.0.1:8001/health | tee health.json
+          python3 -c "import json; h = json.load(open('health.json')); assert h['corpus'].startswith('ci-shop-') and h['documents'] == 3, h"
+
       - name: Container logs
         if: failure()
-        run: docker logs ns || true
+        run: |
+          docker logs ns || true
+          docker logs ns-corpus || true

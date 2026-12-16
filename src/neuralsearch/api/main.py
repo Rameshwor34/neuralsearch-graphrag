@@ -49,8 +49,14 @@ def create_app(service: SearchService | None = None, bootstrap: bool = True) -> 
         with _service_lock:
             if state["service"] is None:
                 from neuralsearch.api.bootstrap import build_service
+                from neuralsearch.data.corpus import CorpusError
 
-                state["service"] = build_service()
+                try:
+                    state["service"] = build_service()
+                except CorpusError as exc:
+                    # A bad NEURALSEARCH_CORPUS is a setup problem the operator
+                    # must see, not a generic 500.
+                    raise HTTPException(status_code=503, detail=f"corpus error: {exc}") from exc
         service = state["service"]
         if service is None:  # pragma: no cover - defensive
             raise HTTPException(status_code=503, detail="search service failed to start")

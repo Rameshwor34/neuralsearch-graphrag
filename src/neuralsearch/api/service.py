@@ -30,7 +30,9 @@ class SearchService:
         retrievers: Mapping[str, Retriever],
         graph: object | None = None,
         llm: str | None = None,
+        corpus_name: str = "",
     ) -> None:
+        self.corpus_name = corpus_name
         self.corpus_ids = list(corpus_ids)
         self.texts = dict(texts)
         self.retrievers = dict(retrievers)
@@ -180,6 +182,7 @@ class SearchService:
                     mode: round(self._latency_ms[mode] / max(self._counts[f"mode:{mode}"], 1), 3)
                     for mode in self._latency_ms
                 },
+                "corpus": self.corpus_name,
                 "documents": len(self.corpus_ids),
                 "modes": self.modes,
             }

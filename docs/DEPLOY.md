@@ -38,11 +38,19 @@ builds the service; with `NEURALSEARCH_DATASET=scifact` that takes 20–60 s on 
 and the first `/answer` or graph query adds the encoder warm-up (about 30 s on the
 development laptop, seconds on GPU).
 
+To serve your own documents, put them in `./corpus` next to
+`docker-compose.yml`, then uncomment the `NEURALSEARCH_CORPUS` line and the
+`./corpus:/app/corpus:ro` volume. A bad corpus (unreadable file, row without
+text, duplicate ids) makes the first request return 503 with the reason.
+
 Optional environment variables:
 
 | Variable | Effect |
 |---|---|
-| `NEURALSEARCH_DATASET` | corpus to load (`scifact` by default) |
+| `NEURALSEARCH_CORPUS` | your own documents (folder or `.jsonl`/`.csv`/`.txt`/`.md`/`.pdf` file); overrides the dataset |
+| `NEURALSEARCH_CORPUS_NAME` | label for that corpus (defaults to the folder or file name) |
+| `NEURALSEARCH_CHUNK_WORDS` / `NEURALSEARCH_CHUNK_OVERLAP` | passage size and overlap, `300` / `50` words |
+| `NEURALSEARCH_DATASET` | BEIR benchmark to load when no corpus is set (`scifact` by default) |
 | `NEURALSEARCH_MODEL` | encoder name (`bge-small-en-v1.5`) |
 | `NEURALSEARCH_DEVICE` | `auto`, `cpu` or `cuda` |
 | `NEURALSEARCH_LLM` | `ollama` turns on grounded prose answers; unset means extractive |
