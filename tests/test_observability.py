@@ -304,6 +304,8 @@ class Runner:
         self._check("graph")
         stub = Stub("graph", base.ranking)
         stub.graph_obj = None
+        stub.seed_k = 5
+        stub.expand = lambda seeds, k=100: seeds[:k]
         return stub
 
 
@@ -323,7 +325,7 @@ def runner(monkeypatch):
 
 def test_all_modes_load(runner):
     service = bootstrap.build_service(dataset="fake")
-    assert service.modes == ["bm25", "dense", "graph", "hybrid", "rerank"]
+    assert service.modes == ["bm25", "dense", "graph", "hybrid", "rerank", "router"]
     assert service.disabled_modes == {}
 
 
@@ -353,7 +355,7 @@ def test_without_dense_the_service_degrades_to_bm25_when_allowed(runner, monkeyp
     monkeypatch.setenv("NEURALSEARCH_REQUIRED_MODES", "bm25")
     runner("dense")
     service = bootstrap.build_service(dataset="fake")
-    assert service.modes == ["bm25", "graph", "rerank"]
+    assert service.modes == ["bm25", "graph", "rerank", "router"]
     assert service.disabled_modes["hybrid"] == "needs dense, which did not load"
     assert "dense_lib" in service.disabled_modes["dense"]
 
@@ -363,8 +365,8 @@ def test_required_modes_setting(monkeypatch):
     assert bootstrap.required_modes() == ()
     monkeypatch.setenv("NEURALSEARCH_REQUIRED_MODES", " bm25 , graph,bm25")
     assert bootstrap.required_modes() == ("bm25", "graph")
-    monkeypatch.setenv("NEURALSEARCH_REQUIRED_MODES", "bm25,splade")
-    with pytest.raises(ValueError, match="splade"):
+    monkeypatch.setenv("NEURALSEARCH_REQUIRED_MODES", "bm25,colbert")
+    with pytest.raises(ValueError, match="colbert"):
         bootstrap.required_modes()
 
 

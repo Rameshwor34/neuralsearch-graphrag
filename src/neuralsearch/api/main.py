@@ -13,23 +13,39 @@ from typing import Any
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from neuralsearch import __version__
 from neuralsearch import settings as cfg
 from neuralsearch.api.observability import HttpMetrics, RequestContext, configure_logging
 from neuralsearch.api.security import Guard, SecuritySettings
-from neuralsearch.api.service import MODES, SearchService
+from neuralsearch.api.service import MAX_WINDOW, MODES, SearchService
 from neuralsearch.api.store import MAX_TEXT_CHARS, DocumentError, NewDocument
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 logger = logging.getLogger("neuralsearch.api")
 
 
+FilterValue = str | int | float | bool | None
+
+
 class SearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=1000)
     mode: str = Field(default="hybrid")
     k: int = Field(default=10, ge=1, le=100)
+    offset: int = Field(default=0, ge=0, le=MAX_WINDOW - 1)
+    filters: dict[str, FilterValue | list[FilterValue]] | None = Field(
+        default=None,
+        max_length=10,
+        description="keep results whose fields equal these values (a list means any of them)",
+    )
+    highlights: bool = True
+
+    @model_validator(mode="after")
+    def _window(self) -> SearchRequest:
+        if self.offset + self.k > MAX_WINDOW:
+            raise ValueError(f"offset + k must be at most {MAX_WINDOW}")
+        return self
 
 
 class CompareRequest(BaseModel):
@@ -237,12 +253,20 @@ def create_app(
     @protected.post("/search")
     async def search(request: SearchRequest) -> dict[str, Any]:
         def work() -> dict[str, Any]:
-            return get_service().search(request.query, mode=request.mode, k=request.k)
+            return get_service().search(
+                request.query,
+                mode=request.mode,
+                k=request.k,
+                offset=request.offset,
+                filters=request.filters,
+                highlights=request.highlights,
+            )
 
         try:
             return await guard.run(work)
-        except KeyError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except (KeyError, ValueError) as exc:
+            detail = exc.args[0] if isinstance(exc, KeyError) and exc.args else str(exc)
+            raise HTTPException(status_code=400, detail=str(detail)) from exc
 
     @protected.post("/compare")
     async def compare(request: CompareRequest) -> dict[str, Any]:

@@ -139,6 +139,24 @@ jobs:
           grep -q 'neuralsearch_search_duration_seconds_bucket{mode="bm25"' metrics.txt
           grep -q 'neuralsearch_http_request_duration_seconds_count{route="/search"}' metrics.txt
 
+      - name: Result fields, filters, pages and highlights
+        run: |
+          curl -fsS -X POST http://127.0.0.1:8001/search -H 'Content-Type: application/json' \
+            -d '{"query": "refunds", "mode": "hybrid", "k": 2, "filters": {"source": "policies/refunds.md"}}' | tee filtered.json
+          python3 - <<'PY'
+          import json
+          body = json.load(open("filtered.json"))
+          [hit] = body["results"]
+          assert hit["document_id"] == "policies/refunds.md" and hit["title"] == "refunds", hit
+          assert hit["metadata"] == {"source": "policies/refunds.md"}, hit
+          snippet = hit["highlights"][0]
+          assert {snippet["text"][a:b].lower() for a, b in snippet["spans"]} == {"refunds"}, snippet
+          assert body["next_offset"] is None and body["candidates"] >= 1, body
+          PY
+          curl -fsS -X POST http://127.0.0.1:8001/search -H 'Content-Type: application/json' \
+            -d '{"query": "kettle", "mode": "bm25", "k": 1, "offset": 1}' | tee page2.json
+          python3 -c "import json; b = json.load(open('page2.json')); assert b['offset'] == 1 and all(r['rank'] == 2 for r in b['results']), b"
+
       - name: Model revisions and embedding cache provenance
         run: |
           # The image downloads only the commits pinned in src/neuralsearch/models.py.

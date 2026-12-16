@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-282%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-298%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -672,7 +672,7 @@ any API key may; with no keys at all writes are refused unless
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /search` | `{query, mode, k}` with `mode` in `bm25, dense, hybrid, rerank, graph` |
+| `POST /search` | `{query, mode, k, offset, filters, highlights}`; `mode` is one of `bm25, dense, hybrid, rerank, graph, router, splade` |
 | `POST /answer` | retrieval plus an answer with `[n]` citations and a coverage score |
 | `POST /compare` | the same query through several modes at once (the demo UI uses this) |
 | `GET /explain` | score and rank per mode for one document, plus the graph path |
@@ -685,6 +685,26 @@ any API key may; with no keys at all writes are refused unless
 | `GET /health/live` | 200 while the process runs (liveness probe) |
 | `GET /health/ready` | 200 once every index is built, 503 while starting or after a failed build (readiness probe) |
 | `GET /metrics` | Prometheus text exposition: requests and latency histograms per route and per mode, errors per mode, which modes are up, build state |
+
+Each search result has the passage id, its `document_id`, `title`, `score`,
+text, `metadata` (the `source` file for folder corpora, and whatever metadata a
+client sent with a document it added) and `highlights`: up to two snippets with
+`[start, end]` spans for the query's words, so a client can mark them in its own
+markup. `offset` pages through results (`next_offset` is `null` on the last
+page; `offset + k` is at most 1000), and `filters` keeps results whose fields
+match:
+
+```json
+{"query": "refund time", "mode": "hybrid", "k": 5,
+ "filters": {"lang": "en", "source": ["policies/refunds.md", "faq.csv"]}}
+```
+
+Strings match without regard to case, a list means any of its values, and a
+field a result does not have never matches. Filters apply to the top 1000
+candidates of the ranking (`candidates` in the response says how many were
+read). `router` runs graph expansion only when the top hybrid scores nearly tie
+(see [Query-type routing](#query-type-routing)); `splade` loads only with
+`NEURALSEARCH_SPLADE=1`.
 
 Every response carries an `X-Request-ID` header (the caller's own, when it is a
 safe token, or a new one), and every log line written for that request
@@ -713,6 +733,7 @@ the service runs the same check before it loads anything, and warns about
 | `NEURALSEARCH_DEVICE` | `auto` | `cpu`, `cuda` or `auto` |
 | `NEURALSEARCH_DENSE_INDEX` | `auto` | `auto` searches exactly below 50k passages and uses the C++ HNSW above; or force `flat`, `own-hnsw`, `hnswlib`, `faiss-flat`, `faiss-hnsw` |
 | `NEURALSEARCH_HNSW_M` / `NEURALSEARCH_HNSW_EF_CONSTRUCTION` / `NEURALSEARCH_HNSW_EF` | `32` / `200` / `80` | HNSW graph degree, build effort and search effort (`ef=80` gave recall 1.0 on SciFact) |
+| `NEURALSEARCH_SPLADE` | off | `1` adds the `splade` mode (needs torch, downloads a 440 MB model, covers the start-up corpus only) |
 | `NEURALSEARCH_LLM` | empty (extractive) | `ollama` for local LLM prose |
 | `NEURALSEARCH_OLLAMA_HOST` | `OLLAMA_HOST`, else `http://127.0.0.1:11434` | Ollama server; in Docker use `http://host.docker.internal:11434` or the service name |
 | `NEURALSEARCH_OLLAMA_MODEL` / `NEURALSEARCH_OLLAMA_TIMEOUT_S` | `llama3.2` / `60` | Ollama model for answers and community summaries, and seconds to wait for one |
@@ -747,7 +768,7 @@ dependencies (`.[api,ingest]` plus numpy, scipy, networkx and the test tools), s
 no model, GPU or network download is needed. It also checks that the wheel ships
 the demo UI, and a second job builds the Docker image and smoke-tests it.
 
-With that install the suite collects 293 tests: **282 pass and 11 skip**. The
+With that install the suite collects 309 tests: **298 pass and 11 skip**. The
 skips guard optional parts that CI does not install:
 
 | Skipped | Count | Missing |

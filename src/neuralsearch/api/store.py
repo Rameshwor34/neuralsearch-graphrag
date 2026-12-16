@@ -194,6 +194,7 @@ class LiveIndex:
         self.lock = RWLock()
         self._write_mutex = threading.Lock()
         self._metadata: dict[str, dict[str, Any]] = {}
+        self._titles: dict[str, str] = {}
         self._batch = 0
         self.last_change: float | None = None
 
@@ -210,8 +211,13 @@ class LiveIndex:
             return {
                 "id": doc_id,
                 "passages": [{"id": pid, "text": self.texts[pid]} for pid in passages],
+                "title": self._titles.get(doc_id, ""),
                 "metadata": self._metadata.get(doc_id, {}),
             }
+
+    def info(self, doc_id: str) -> tuple[str | None, dict[str, Any]]:
+        """Title (``None`` when the document was not added here) and metadata."""
+        return self._titles.get(doc_id), self._metadata.get(doc_id, {})
 
     def stats(self) -> dict[str, Any]:
         return {
@@ -348,6 +354,7 @@ class LiveIndex:
             for doc in documents:
                 if doc.metadata:
                     self._metadata[doc.id] = dict(doc.metadata)
+                self._titles[doc.id] = doc.title
             if self.dense is not None and vectors is not None:
                 self.dense.add(ids, vectors)
             known = set(self.corpus_ids)
@@ -383,6 +390,7 @@ class LiveIndex:
 
             remove_passages(self.graph, passages)
         self._metadata.pop(doc_id, None)
+        self._titles.pop(doc_id, None)
         return len(passages)
 
     def _delete(self, doc_ids: Sequence[str]) -> int:

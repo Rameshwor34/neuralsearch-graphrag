@@ -175,6 +175,11 @@ def build_service(
         graph_retriever = load("graph", lambda: runner.graph(base, hops=2), needs=(base_mode,))
         if graph_retriever is not None:
             graph = graph_retriever.graph_obj
+            # Graph expansion only on near-ties of the base ranking.
+            load("router", lambda: _router(base, graph_retriever), needs=(base_mode, "graph"))
+
+    if cfg.value("NEURALSEARCH_SPLADE"):
+        load("splade", runner.splade)
 
     if not retrievers:
         raise StartupError(f"no search mode loaded: {disabled}")
@@ -188,6 +193,7 @@ def build_service(
         corpus_name=runner.name,
         live=live,
         disabled_modes=disabled,
+        passage_info=passage_info(runner),
     )
     if live is not None and live.store is not None:
         replayed = live.replay()
@@ -199,6 +205,25 @@ def build_service(
         extra={"fields": {"modes": service.modes, "disabled": sorted(disabled)}},
     )
     return service
+
+
+def _router(base: Any, graph_retriever: Any) -> Any:
+    from neuralsearch.hybrid.router import RouterRetriever
+
+    return RouterRetriever(base, graph_retriever, label="router")
+
+
+def passage_info(runner: Any) -> dict[str, dict[str, Any]]:
+    """Title and source file of each passage, for results and filters."""
+    corpus = getattr(getattr(runner, "dataset", None), "corpus", None) or {}
+    info: dict[str, dict[str, Any]] = {}
+    for doc_id in runner.doc_ids:
+        row = corpus.get(doc_id) or {}
+        fields: dict[str, Any] = {"title": str(row.get("title") or "")}
+        if row.get("source"):
+            fields["source"] = str(row["source"])
+        info[doc_id] = fields
+    return info
 
 
 def store_root(corpus_name: str) -> Any:

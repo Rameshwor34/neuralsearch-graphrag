@@ -39,6 +39,7 @@ Python 3.10 and 3.12 for every push to `main`.
 | `test_bootstrap.py` | how `build_service` wires the modes, with a stand-in runner: hybrid fuses the served dense index, so documents added at run time reach it |
 | `test_observability.py` | request ids (echoed, replaced when unsafe, on errors too), JSON access and error logs without query text, Prometheus histograms and counters, metrics during start-up, required and optional modes that fail to load |
 | `test_settings.py` | every setting parses and fails with its name; all problems reported at once; typos warned; secrets hidden; the code, `.env.example` and the README list the same settings; one version source |
+| `test_results.py` | result titles, document ids and metadata; highlight spans and windows; filters (case, lists, missing fields, booleans) on start-up and added documents; pages without gaps and the 1000-result limit; API validation; source file of folder corpora |
 | `test_integrity.py` | cached embeddings are reused only for the same model commit, settings and passage text; an edited passage, a new revision, a short vector file or a cache from an older version is re-encoded; revision pins and the Hugging Face cache lookup |
 | `test_dense_index_choice.py` | which dense index the API builds: exact below the size threshold, C++ HNSW above it, fallbacks, forced kinds and HNSW parameters |
 | `test_api.py` | `/search`, `/compare`, `/explain`, `/answer`, `/communities`, `/metrics`, validation errors |
