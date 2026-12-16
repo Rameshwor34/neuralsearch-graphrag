@@ -61,6 +61,14 @@ SPECS: dict[str, ModelSpec] = {
     "bge-base-en-v1.5": ModelSpec(
         hf_name="BAAI/bge-base-en-v1.5", dim=768, query_prefix=BGE_QUERY_INSTRUCTION
     ),
+    # About 100 languages, including Nepali, Hindi, Chinese and Arabic; a
+    # query in one language finds passages in another.
+    "multilingual-e5-small": ModelSpec(
+        hf_name="intfloat/multilingual-e5-small",
+        dim=384,
+        query_prefix="query: ",
+        passage_prefix="passage: ",
+    ),
 }
 
 

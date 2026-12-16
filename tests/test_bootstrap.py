@@ -48,7 +48,7 @@ class FakeRunner:
 
     fail: ClassVar[dict[str, Exception]] = {}
 
-    def __init__(self, corpus, model, device) -> None:
+    def __init__(self, corpus, model, device, **_options) -> None:
         self.name = "fake"
         self.doc_ids = list(TEXTS)
         self.text_by_id = dict(TEXTS)

@@ -157,6 +157,32 @@ jobs:
             -d '{"query": "kettle", "mode": "bm25", "k": 1, "offset": 1}' | tee page2.json
           python3 -c "import json; b = json.load(open('page2.json')); assert b['offset'] == 1 and all(r['rank'] == 2 for r in b['results']), b"
 
+      - name: Keyword search in Nepali and Chinese
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+
+          def call(path, body):
+              req = urllib.request.Request(
+                  "http://127.0.0.1:8001" + path,
+                  data=json.dumps(body).encode(),
+                  headers={"Content-Type": "application/json"},
+              )
+              return json.load(urllib.request.urlopen(req))
+
+          call("/documents", {"documents": [
+              {"id": "np-capital", "text": "नेपालको राजधानी काठमाडौं हो।"},
+              {"id": "zh-index", "text": "搜索引擎使用倒排索引查找文档。"},
+          ]})
+          for query, doc in [("काठमाडौं", "np-capital"), ("倒排索引", "zh-index")]:
+              body = call("/search", {"query": query, "mode": "bm25", "k": 1})
+              print(json.dumps(body, ensure_ascii=False))
+              [hit] = body["results"]
+              assert hit["doc_id"] == doc, hit
+              snippet = hit["highlights"][0]
+              assert query in [snippet["text"][a:b] for a, b in snippet["spans"]], snippet
+          PY
+
       - name: Model revisions and embedding cache provenance
         run: |
           # The image downloads only the commits pinned in src/neuralsearch/models.py.

@@ -268,7 +268,7 @@ class Runner:
 
     fail: frozenset[str] = frozenset()
 
-    def __init__(self, corpus, model, device):
+    def __init__(self, corpus, model, device, **_options):
         self.name = "fake"
         self.doc_ids = list(CORPUS)
         self.text_by_id = dict(CORPUS)

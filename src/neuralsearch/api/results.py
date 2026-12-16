@@ -11,13 +11,11 @@ Kept apart from the service so each piece can be tested without indexes.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from neuralsearch.api.store import CHUNK_SEPARATOR
-
-_WORD = re.compile(r"\w+", re.UNICODE)
+from neuralsearch.lexical.tokenizer import tokenize, word_spans
 
 #: Words too common to be worth marking in a snippet.
 STOPWORDS = frozenset(
@@ -28,6 +26,7 @@ STOPWORDS = frozenset(
 
 #: Shared prefix length that counts as the same word (refund / refunds / refunded).
 STEM_PREFIX = 5
+SNAP = 24
 
 Scalar = str | int | float | bool | None
 
@@ -39,18 +38,24 @@ def parent_id(passage_id: str) -> str:
 
 
 def query_terms(query: str) -> set[str]:
-    return {w for w in (m.lower() for m in _WORD.findall(query)) if w not in STOPWORDS}
+    return {w for w in tokenize(query) if w not in STOPWORDS}
 
 
-def _hit(word: str, terms: set[str]) -> str | None:
-    """The query term ``word`` stands for, or ``None``."""
-    lowered = word.lower()
-    if lowered in terms:
-        return lowered
-    if len(lowered) >= STEM_PREFIX:
+def _hit_one(token: str, terms: set[str]) -> str | None:
+    if token in terms:
+        return token
+    if len(token) >= STEM_PREFIX:
         for term in terms:
-            if len(term) >= STEM_PREFIX and term[:STEM_PREFIX] == lowered[:STEM_PREFIX]:
+            if len(term) >= STEM_PREFIX and term[:STEM_PREFIX] == token[:STEM_PREFIX]:
                 return term
+    return None
+
+
+def _hit(tokens: Sequence[str], terms: set[str]) -> str | None:
+    """The query term one of a word's ``tokens`` stands for, or ``None``."""
+    for token in tokens:
+        if (term := _hit_one(token, terms)) is not None:
+            return term
     return None
 
 
@@ -67,10 +72,20 @@ def highlight(
     if not terms or not text:
         return []
     found = [
-        (m.start(), m.end(), term) for m in _WORD.finditer(text) if (term := _hit(m.group(), terms))
+        (start, end, term)
+        for start, end, tokens in word_spans(text)
+        if (term := _hit(tokens, terms))
     ]
     if not found:
         return []
+    # Touching matches (characters of one Chinese or Japanese word) become one span.
+    merged: list[tuple[int, int, str]] = [found[0]]
+    for start, end, term in found[1:]:
+        if start == merged[-1][1]:
+            merged[-1] = (merged[-1][0], end, merged[-1][2])
+        else:
+            merged.append((start, end, term))
+    found = merged
 
     snippets: list[dict[str, Any]] = []
     taken: list[tuple[int, int]] = []
@@ -88,10 +103,12 @@ def highlight(
             break
         lo = -best[2]
         hi = min(len(text), lo + width)
-        # Snap to whole words so a snippet never starts or ends mid-word.
-        while lo > 0 and not text[lo - 1].isspace():
+        # Snap to whole words so a snippet never starts or ends mid-word. Text
+        # without spaces (Chinese, Japanese) gives up after a few characters.
+        floor, ceil = max(0, lo - SNAP), min(len(text), hi + SNAP)
+        while lo > floor and not text[lo - 1].isspace():
             lo -= 1
-        while hi < len(text) and not text[hi].isspace():
+        while hi < ceil and not text[hi].isspace():
             hi += 1
         spans = [[a - lo, b - lo] for a, b, _ in found if a >= lo and b <= hi]
         snippets.append({"text": text[lo:hi], "start": lo, "spans": spans})

@@ -116,7 +116,12 @@ def build_service(
     if not include_graph and "graph" in required:
         raise StartupError("graph is required but include_graph=False")
 
-    runner = BenchmarkRunner(resolve_corpus(dataset), model=model, device=device)
+    runner = BenchmarkRunner(
+        resolve_corpus(dataset),
+        model=model,
+        device=device,
+        tokenizer=cfg.value("NEURALSEARCH_TOKENIZER"),
+    )
     retrievers: dict[str, Any] = {}
     disabled: dict[str, str] = {}
     first_text = next(iter(runner.text_by_id.values()), "") or "warm up"

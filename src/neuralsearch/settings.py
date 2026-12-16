@@ -106,6 +106,14 @@ SETTINGS: tuple[Setting, ...] = (
         "models",
         choices=DENSE_INDEXES,
     ),
+    _s(
+        "TOKENIZER",
+        "unicode",
+        "choice",
+        "BM25 and highlight words: unicode keeps every script; ascii keeps only a-z and 0-9",
+        "models",
+        choices=("unicode", "ascii"),
+    ),
     _s("HNSW_M", "32", "int", "HNSW graph degree", "models", minimum=2),
     _s("HNSW_EF_CONSTRUCTION", "200", "int", "HNSW build effort", "models", minimum=1),
     _s(

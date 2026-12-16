@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-306%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-320%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -198,13 +198,13 @@ Module-by-module detail is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 | Layer | Choice |
 |---|---|
-| Lexical | Own Okapi BM25, inverted index with numpy postings ([derivation](docs/math/bm25.md)) |
+| Lexical | Own Okapi BM25, inverted index with numpy postings ([derivation](docs/math/bm25.md)), Unicode tokenizer for any script |
 | Learned sparse | Optional SPLADE ([`naver/splade_v2_distil`](https://huggingface.co/naver/splade_v2_distil)), CSR sparse dot product |
-| Dense | [sentence-transformers](https://www.sbert.net/) with [bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) and [e5-small-v2](https://huggingface.co/intfloat/e5-small-v2), fp16 on GPU |
+| Dense | [sentence-transformers](https://www.sbert.net/) with [bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) and [e5-small-v2](https://huggingface.co/intfloat/e5-small-v2), or [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) for other languages, fp16 on GPU |
 | ANN | [FAISS](https://github.com/facebookresearch/faiss) (flat, HNSW), [hnswlib](https://github.com/nmslib/hnswlib), and own HNSW in Python and C++/[pybind11](https://github.com/pybind/pybind11) with a multi-threaded build ([notes](docs/math/hnsw.md)) |
 | Fusion | Reciprocal rank fusion and weighted score fusion ([notes](docs/math/rrf.md)) |
 | Routing | `RouterRetriever`: graph expansion only when the top-2 hybrid scores are within 2 % |
-| Rerank | [`cross-encoder/ms-marco-MiniLM-L-6-v2`](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) |
+| Rerank | [`cross-encoder/ms-marco-MiniLM-L-6-v2`](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2), English only |
 | Graph | [spaCy](https://spacy.io/) entities, [networkx](https://networkx.org/) bipartite graph, Louvain communities, personalised PageRank ([notes](docs/math/graphrag.md)) |
 | Answer | Evidence builder with `[n]` citations; extractive from the top-ranked passage, optional local [Ollama](https://ollama.com/) prose |
 | Service | [FastAPI](https://fastapi.tiangolo.com/), Docker, Prometheus-style `/metrics` |
@@ -733,9 +733,10 @@ the service runs the same check before it loads anything, and warns about
 | `NEURALSEARCH_CORPUS_NAME` | folder or file name | label for the corpus in `/health` and cache names |
 | `NEURALSEARCH_CHUNK_WORDS` / `NEURALSEARCH_CHUNK_OVERLAP` | `300` / `50` | passage size and overlap for long documents |
 | `NEURALSEARCH_DATASET` | `scifact` | BEIR dataset to load when no corpus is set |
-| `NEURALSEARCH_MODEL` | `bge-small-en-v1.5` | dense encoder |
+| `NEURALSEARCH_MODEL` | `bge-small-en-v1.5` | dense encoder; `multilingual-e5-small` for documents that are not in English |
 | `NEURALSEARCH_MODEL_REVISION` | pinned commit | Hugging Face commit, tag or branch for that encoder; the embedding cache is rebuilt when it changes |
 | `NEURALSEARCH_DEVICE` | `auto` | `cpu`, `cuda` or `auto` |
+| `NEURALSEARCH_TOKENIZER` | `unicode` | words for BM25 and highlights: `unicode` reads every script (accents and case folded, Chinese and Japanese in character pairs); `ascii` keeps only `a-z` and `0-9` |
 | `NEURALSEARCH_DENSE_INDEX` | `auto` | `auto` searches exactly below 50k passages and uses the C++ HNSW above; or force `flat`, `own-hnsw`, `hnswlib`, `faiss-flat`, `faiss-hnsw` |
 | `NEURALSEARCH_HNSW_M` / `NEURALSEARCH_HNSW_EF_CONSTRUCTION` / `NEURALSEARCH_HNSW_EF` | `32` / `200` / `80` | HNSW graph degree, build effort and search effort (`ef=80` gave recall 1.0 on SciFact) |
 | `NEURALSEARCH_SPLADE` | off | `1` adds the `splade` mode (needs torch, downloads a 440 MB model, covers the start-up corpus only) |
@@ -775,7 +776,7 @@ dependencies (`.[api,ingest]` plus numpy, scipy, networkx and the test tools), s
 no model, GPU or network download is needed. It also checks that the wheel ships
 the demo UI, and a second job builds the Docker image and smoke-tests it.
 
-With that install the suite collects 317 tests: **306 pass and 11 skip**. The
+With that install the suite collects 331 tests: **320 pass and 11 skip**. The
 skips guard optional parts that CI does not install:
 
 | Skipped | Count | Missing |
