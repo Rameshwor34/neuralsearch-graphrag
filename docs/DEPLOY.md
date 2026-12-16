@@ -165,6 +165,8 @@ Optional environment variables:
 | `NEURALSEARCH_DENSE_INDEX` | `auto` (exact below 50k passages, C++ HNSW above), or a fixed index such as `own-hnsw` |
 | `NEURALSEARCH_HNSW_EF` | HNSW search effort (80); raise it for recall, lower it for speed |
 | `NEURALSEARCH_LLM` | `ollama` turns on grounded prose answers; unset means extractive |
+| `NEURALSEARCH_MIN_FAITHFULNESS` | a model answer less backed than this (0.6) by its cited passages is replaced by the extractive one |
+| `NEURALSEARCH_ANSWER_MATCH` | `exact` (default) or `stem` word matching for answer coverage |
 | `NEURALSEARCH_OLLAMA_HOST` / `NEURALSEARCH_OLLAMA_MODEL` | Ollama server (`OLLAMA_HOST`, else `http://127.0.0.1:11434`) and model (`llama3.2`) |
 | `NEURALSEARCH_API_KEYS` / `NEURALSEARCH_API_KEYS_FILE` | API keys (comma-separated, or one per line in a file) |
 | `NEURALSEARCH_RATE_LIMIT` | requests per key, for example `60/minute` |

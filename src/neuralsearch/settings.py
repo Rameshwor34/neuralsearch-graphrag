@@ -50,6 +50,7 @@ class Setting:
     help: str
     group: str
     minimum: float | None = None
+    maximum: float | None = None
     choices: tuple[str, ...] = ()
     secret: bool = False
     example: str = ""  # shown commented-out in .env.example when the default is empty
@@ -146,6 +147,25 @@ SETTINGS: tuple[Setting, ...] = (
         f"Ollama server; falls back to OLLAMA_HOST, then {DEFAULT_OLLAMA_HOST}",
         "models",
         example="http://ollama:11434",
+    ),
+    _s(
+        "ANSWER_MATCH",
+        "exact",
+        "choice",
+        "how /answer compares question and evidence words: exact (measured default) "
+        "or stem (fewer refusals, lower citation precision on SciFact)",
+        "models",
+        choices=("exact", "stem"),
+    ),
+    _s(
+        "MIN_FAITHFULNESS",
+        "0.6",
+        "float",
+        "share of a model answer's words its cited passages must back, or the "
+        "extractive answer is used",
+        "models",
+        minimum=0.0,
+        maximum=1.0,
     ),
     _s("OLLAMA_MODEL", "llama3.2", "str", "Ollama model for answers and summaries", "models"),
     _s(
@@ -338,6 +358,8 @@ def _parse(setting: Setting, raw: str) -> Any:
             ) from exc
         if setting.minimum is not None and number < setting.minimum:
             raise SettingsError(f"{name} must be at least {setting.minimum:g}, got {raw!r}")
+        if setting.maximum is not None and number > setting.maximum:
+            raise SettingsError(f"{name} must be at most {setting.maximum:g}, got {raw!r}")
         return number
     if kind == "choice":
         options = {c.lower(): c for c in setting.choices}

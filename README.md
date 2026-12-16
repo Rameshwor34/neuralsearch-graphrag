@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-320%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-362%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -448,8 +448,12 @@ Refusals are not evenly caused: 17 of the 36 had a judged-relevant passage in th
 evidence and were rejected by the coverage check alone, 11 lost it in the
 evidence window, 8 never retrieved one. Definitions, the dev/test split and the
 word-form limitation are in [`docs/EVALUATION.md`](docs/EVALUATION.md).
-Faithfulness of the prose is **not** measured: there is no reference answer set,
-and the scripts say so in every record they write.
+Faithfulness against reference answers is **not** measured: there is no
+reference answer set. Every answer does carry a reference-free support score,
+the share of each sentence's words found in the passages it cites
+([`rag/guard.py`](src/neuralsearch/rag/guard.py)). Extractive answers score 1.0
+by construction; the score matters for model-written answers, where it is a
+guard (below).
 
 **Stemming study.** The word-form gap was tested directly
 ([`evaluate_stemming.py`](benchmarks/evaluate_stemming.py),
@@ -553,6 +557,15 @@ answer that can be checked:
    allows only the numbered passages, markers that point at a passage we did not
    send are stripped, and an answer with no valid marker falls back to the
    extractive one.
+5. **Prompt-injection guard.** Anyone who can add a document can write text
+   aimed at the model. Passages reach it inside `<passage id="n">` tags that the
+   text cannot close, under a system message that says passage text is quoted
+   data. A passage that addresses a model ("ignore previous instructions", "you
+   are now", fake tags) is withheld from it and named in `notes`, and a model
+   answer that is less than `NEURALSEARCH_MIN_FAITHFULNESS` (60 %) backed by its
+   cited passages is replaced by the extractive answer. The checks are lexical:
+   they stop a model from following a planted instruction or inventing facts,
+   not a reversal of meaning in the passage's own words.
 
 ```bash
 curl -s -X POST http://127.0.0.1:8000/answer \
@@ -743,6 +756,8 @@ the service runs the same check before it loads anything, and warns about
 | `NEURALSEARCH_QUERY_BATCH` | `32` | most queries encoded together when requests arrive at once; `1` turns batching off |
 | `NEURALSEARCH_RESULT_CACHE_SIZE` / `NEURALSEARCH_RESULT_CACHE_TTL_S` | `1024` / `300` | searches kept in memory per process and for how long (`0` turns it off); any document change clears it |
 | `NEURALSEARCH_LLM` | empty (extractive) | `ollama` for local LLM prose |
+| `NEURALSEARCH_ANSWER_MATCH` | `exact` | how `/answer` compares question and evidence words: `stem` also matches other forms ("reduces" for "reduce"), which answers more questions at lower citation precision on SciFact |
+| `NEURALSEARCH_MIN_FAITHFULNESS` | `0.6` | share of a model answer's words that its cited passages must contain; below it the extractive answer is used |
 | `NEURALSEARCH_OLLAMA_HOST` | `OLLAMA_HOST`, else `http://127.0.0.1:11434` | Ollama server; in Docker use `http://host.docker.internal:11434` or the service name |
 | `NEURALSEARCH_OLLAMA_MODEL` / `NEURALSEARCH_OLLAMA_TIMEOUT_S` | `llama3.2` / `60` | Ollama model for answers and community summaries, and seconds to wait for one |
 | `NEURALSEARCH_API_KEYS` / `NEURALSEARCH_API_KEYS_FILE` | empty (open) | comma-separated keys, or a file with one per line; when set, every route but `/` and the `/health` probes needs `X-API-Key` or `Authorization: Bearer` |
@@ -776,7 +791,7 @@ dependencies (`.[api,ingest]` plus numpy, scipy, networkx and the test tools), s
 no model, GPU or network download is needed. It also checks that the wheel ships
 the demo UI, and a second job builds the Docker image and smoke-tests it.
 
-With that install the suite collects 331 tests: **320 pass and 11 skip**. The
+With that install the suite collects 373 tests: **362 pass and 11 skip**. The
 skips guard optional parts that CI does not install:
 
 | Skipped | Count | Missing |
@@ -835,7 +850,7 @@ installed they run too. What each test file covers is in
 | ✅ | **M4** GraphRAG: entities, communities, multi-hop on HotpotQA | small gains at depth, reported as measured |
 | ✅ | **M5** FastAPI service, demo UI, write-up | [`docs/WRITEUP.md`](docs/WRITEUP.md) |
 | ✅ | **M6** Cited-answer layer (`/answer`, `/communities`) | coverage-based refusal and citation validation |
-| ✅ | **M7** Answer-level evaluation | citation precision 0.625; faithfulness not measured |
+| ✅ | **M7** Answer-level evaluation | citation precision 0.625; reference-free support score per answer; reference faithfulness not measured |
 
 After v1.0 (2026-12-13 to 2026-12-15), each change was measured before it was
 kept:
