@@ -106,10 +106,16 @@ cocondenser model on a GPU or a fresh query set.
 
 ## 7. Incremental ingestion
 
-The graph and the vectors are rebuilt from scratch today. Work: content hashing
-per document, append-only updates to BM25 postings, vector store and graph, with a
-deletion path. Success: ingesting 1 new document changes fewer than 1 % of index
-entries and returns the same ranking as a full rebuild on a fixed query set.
+Done: `POST /documents` and `DELETE /documents/{id}` change a running service.
+New passages are encoded once and appended to the vector index (flat, FAISS,
+hnswlib and our HNSW all grow in place); deletions are skipped at once and
+compacted away past a fifth of the index; the entity graph gains and loses
+passages in place; an append-only log with saved vectors replays on restart.
+
+Still open: BM25 is rebuilt over the whole collection on each change, and the
+graph keeps edge weights from build time for existing passages. Success for the
+rest: one new document changes fewer than 1 % of BM25 postings, and the graph
+ranks a fixed query set the same as a full rebuild.
 
 ## Housekeeping
 

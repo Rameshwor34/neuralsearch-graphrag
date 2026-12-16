@@ -163,6 +163,69 @@ def build_graph(
     )
 
 
+def add_passages(graph_obj: EntityPassageGraph, items: Mapping[str, str]) -> int:
+    """Link new passages into an existing graph; returns the edges added.
+
+    Entities keep the document frequencies counted at build time plus the new
+    passages, and new edges use the same TF-IDF weight. Existing edge weights
+    are not recomputed (that needs a rebuild), and entities that were dropped
+    as too common at build time stay dropped.
+    """
+    if not items:
+        return 0
+    extractor = graph_obj.extractor or EntityExtractor()
+    graph_obj.extractor = extractor
+    per_doc = extractor.extract_batch(list(items.values()), progress=False)
+    doc_freq = graph_obj.entity_doc_freq
+    n_docs = graph_obj.n_passages + len(items)
+    cap = max(2, int(graph_obj.max_df_ratio * n_docs))
+    for entities in per_doc:
+        for entity in set(entities):
+            doc_freq[entity] = doc_freq.get(entity, 0) + 1
+
+    texts = graph_obj.texts
+    added = 0
+    for (doc_id, text), entities in zip(items.items(), per_doc, strict=False):
+        if isinstance(texts, dict):
+            texts[doc_id] = text
+        p_node = passage_node(doc_id)
+        for entity in set(entities):
+            df = doc_freq[entity]
+            if len(entity) <= 2 or df < graph_obj.min_df or df > cap:
+                continue
+            tf = entities.count(entity)
+            weight = (1.0 + math.log(tf)) * math.log(1.0 + n_docs / df)
+            if p_node not in graph_obj.graph:
+                graph_obj.graph.add_node(p_node, kind="passage")
+            graph_obj.graph.add_node(entity_node(entity), kind="entity")
+            graph_obj.graph.add_edge(p_node, entity_node(entity), weight=weight)
+            added += 1
+    return added
+
+
+def remove_passages(graph_obj: EntityPassageGraph, doc_ids: Sequence[str]) -> int:
+    """Drop passages and any entity left with no passage; returns nodes removed."""
+    graph = graph_obj.graph
+    removed = 0
+    for doc_id in doc_ids:
+        node = passage_node(doc_id)
+        if node not in graph:
+            continue
+        entities = [n for n in graph.neighbors(node) if is_entity(n)]
+        graph.remove_node(node)
+        removed += 1
+        for entity in entities:
+            name = strip_prefix(entity)
+            if name in graph_obj.entity_doc_freq:
+                graph_obj.entity_doc_freq[name] = max(0, graph_obj.entity_doc_freq[name] - 1)
+            if graph.degree(entity) == 0:
+                graph.remove_node(entity)
+                graph_obj.entity_doc_freq.pop(name, None)
+        if isinstance(graph_obj.texts, dict):
+            graph_obj.texts.pop(doc_id, None)
+    return removed
+
+
 GRAPH_FORMAT = "neuralsearch-graph"
 GRAPH_FORMAT_VERSION = 1
 

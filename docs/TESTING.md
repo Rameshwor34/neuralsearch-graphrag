@@ -35,6 +35,9 @@ Python 3.10 and 3.12 for every push to `main`.
 | `test_rag.py` | evidence numbering, dedupe, char budget, coverage/refusal, citation validation, LLM fallback |
 | `test_security.py` | API keys (header, bearer, file), protected and public routes, rate limit and `Retry-After`, CORS, concurrency cap, 503 and 504 timeouts, unknown compare modes |
 | `test_startup.py` | background build at start-up, 503 with `Retry-After` while starting, `/health/live` and `/health/ready`, failed builds reported with the reason, lazy start |
+| `test_documents.py` | adding, replacing and deleting documents in every mode, chunked documents, answers quoting a new document, dense compaction, restart replay without re-encoding, damaged log lines, vector indexes growing in place, readers-writer lock, write permissions over HTTP |
+| `test_bootstrap.py` | how `build_service` wires the modes, with a stand-in runner: hybrid fuses the served dense index, so documents added at run time reach it |
+| `test_dense_index_choice.py` | which dense index the API builds: exact below the size threshold, C++ HNSW above it, fallbacks, forced kinds and HNSW parameters |
 | `test_api.py` | `/search`, `/compare`, `/explain`, `/answer`, `/communities`, `/metrics`, validation errors |
 | `test_report.py` | result records and table generation |
 | `test_ui_smoke.py` | the demo page in Chromium: answer with citations, citation jump, refusal badge, empty and over-long query errors, communities panel |

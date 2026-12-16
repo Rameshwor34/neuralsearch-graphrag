@@ -130,9 +130,16 @@ class BenchmarkRunner:
         label: str = "hybrid-rrf",
         depths: Sequence[int] | None = None,
         weights: Sequence[float] | None = None,
+        parts: Sequence[Retriever] | None = None,
     ) -> HybridRetriever:
+        """Fuse BM25 and dense search.
+
+        ``parts`` passes the retrievers to fuse; by default a BM25 and a flat
+        dense retriever are built. The API passes the ones it already serves,
+        so the hybrid mode shares their index (and sees documents added later).
+        """
         return HybridRetriever(
-            [self.bm25(), self.dense("flat")],
+            list(parts) if parts is not None else [self.bm25(), self.dense("flat")],
             k_rrf=k_rrf,
             depths=depths,
             weights=weights,

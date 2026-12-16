@@ -75,6 +75,7 @@ jobs:
           chmod -R a+rX ci-corpus
           docker run -d --name ns-corpus -p 8001:8000 \
             -e NEURALSEARCH_CORPUS=/app/corpus -e NEURALSEARCH_CORPUS_NAME=ci-shop \
+            -e NEURALSEARCH_OPEN_WRITES=1 -e NEURALSEARCH_DENSE_INDEX=own-hnsw \
             -v "$PWD/ci-corpus:/app/corpus:ro" neuralsearch:ci
           # Start-up builds every mode in the background (downloads the encoder
           # and reranker); searches get 503 until /health/ready says 200.
@@ -96,6 +97,31 @@ jobs:
             -d '{"query": "kettle guarantee", "mode": "hybrid", "k": 3}'
           curl -fsS http://127.0.0.1:8001/health | tee health.json
           python3 -c "import json; h = json.load(open('health.json')); assert h['corpus'].startswith('ci-shop-') and h['documents'] == 3, h"
+
+      - name: Add a document at run time and keep it across a restart
+        run: |
+          curl -fsS -X POST http://127.0.0.1:8001/documents \
+            -H 'Content-Type: application/json' \
+            -d '{"documents": [{"id": "toaster", "text": "Toasters are covered by a five year guarantee."}]}'
+          search() {
+            curl -fsS -X POST http://127.0.0.1:8001/search -H 'Content-Type: application/json' \
+              -d "{\"query\": \"toaster guarantee\", \"mode\": \"$1\", \"k\": 1}" | tee hit.json
+            python3 -c "import json; hits = json.load(open('hit.json'))['results']; assert hits[0]['doc_id'] == 'toaster', hits"
+          }
+          search bm25
+          search dense
+          search hybrid
+          docker restart ns-corpus
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8001/health/ready || true)
+            if [ "$code" = 200 ]; then break; fi
+            sleep 5
+          done
+          search hybrid
+          curl -fsS -X DELETE http://127.0.0.1:8001/documents/toaster
+          curl -fsS -X POST http://127.0.0.1:8001/search -H 'Content-Type: application/json' \
+            -d '{"query": "toaster guarantee", "mode": "bm25", "k": 3}' | tee gone.json
+          python3 -c "import json; hits = json.load(open('gone.json'))['results']; assert all(h['doc_id'] != 'toaster' for h in hits), hits"
 
       - name: Container logs
         if: failure()

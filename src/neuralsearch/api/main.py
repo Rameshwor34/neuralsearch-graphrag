@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from neuralsearch.api.security import Guard, SecuritySettings
 from neuralsearch.api.service import MODES, SearchService
+from neuralsearch.api.store import MAX_TEXT_CHARS, DocumentError, NewDocument
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 logger = logging.getLogger("neuralsearch.api")
@@ -39,6 +40,17 @@ class AnswerRequest(BaseModel):
     query: str = Field(min_length=1, max_length=1000)
     mode: str | None = None
     k: int = Field(default=20, ge=1, le=100)
+
+
+class DocumentIn(BaseModel):
+    id: str = Field(min_length=1, max_length=256)
+    text: str = Field(min_length=1, max_length=MAX_TEXT_CHARS)
+    title: str = Field(default="", max_length=1000)
+    metadata: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
+
+
+class DocumentsRequest(BaseModel):
+    documents: list[DocumentIn] = Field(min_length=1, max_length=256)
 
 
 class ServiceHolder:
@@ -165,7 +177,7 @@ def create_app(
         app.add_middleware(
             CORSMiddleware,
             allow_origins=list(guard.settings.cors_origins),
-            allow_methods=["GET", "POST"],
+            allow_methods=["GET", "POST", "PUT", "DELETE"],
             allow_headers=["Content-Type", "Authorization", "X-API-Key"],
             max_age=600,
         )
@@ -245,7 +257,50 @@ def create_app(
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         return {"communities": found}
 
+    @protected.get("/documents/{doc_id:path}")
+    async def get_document(doc_id: str) -> dict[str, Any]:
+        try:
+            found = await guard.run(lambda: get_service().get_document(doc_id))
+        except DocumentError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if found is None:
+            raise HTTPException(status_code=404, detail=f"no document {doc_id!r}")
+        return found
+
     app.include_router(protected)
+
+    # Document changes need a key that may write (see NEURALSEARCH_ADMIN_KEYS).
+    writes = APIRouter(dependencies=[Depends(guard.write_access)])
+
+    @writes.post("/documents")
+    async def add_documents(request: DocumentsRequest) -> dict[str, Any]:
+        """Add documents, or replace those whose id already exists."""
+        docs = [
+            NewDocument(id=d.id, text=d.text, title=d.title, metadata=d.metadata)
+            for d in request.documents
+        ]
+        try:
+            return await guard.run(
+                lambda: get_service().add_documents(docs),
+                timeout_s=guard.settings.write_timeout_s,
+            )
+        except DocumentError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @writes.delete("/documents/{doc_id:path}")
+    async def delete_document(doc_id: str) -> dict[str, Any]:
+        try:
+            removed = await guard.run(
+                lambda: get_service().delete_document(doc_id),
+                timeout_s=guard.settings.write_timeout_s,
+            )
+        except DocumentError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not removed:
+            raise HTTPException(status_code=404, detail=f"no document {doc_id!r}")
+        return {"deleted": doc_id, "passages": removed}
+
+    app.include_router(writes)
 
     @app.get(
         "/metrics",

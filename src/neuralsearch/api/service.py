@@ -7,6 +7,7 @@ and reranker references for explanations.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import threading
 import time
@@ -14,6 +15,7 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping
 from typing import Any
 
+from neuralsearch.api.store import DocumentError, LiveIndex, NewDocument, VisibleRetriever
 from neuralsearch.rag.answer import Answer, Answerer, OllamaClient
 from neuralsearch.retrieval import Retriever
 
@@ -31,11 +33,24 @@ class SearchService:
         graph: object | None = None,
         llm: str | None = None,
         corpus_name: str = "",
+        live: LiveIndex | None = None,
     ) -> None:
         self.corpus_name = corpus_name
-        self.corpus_ids = list(corpus_ids)
-        self.texts = dict(texts)
-        self.retrievers = dict(retrievers)
+        self.live = live
+        if live is not None:
+            # Share the live collection so added documents are searchable,
+            # quotable and counted, and wrap every mode so a search never
+            # overlaps a change or returns a deleted passage.
+            self.corpus_ids = live.corpus_ids
+            self.texts = live.texts
+            self.retrievers: dict[str, Any] = {
+                name: VisibleRetriever(retriever, live) for name, retriever in retrievers.items()
+            }
+            live.on_change = self._changed
+        else:
+            self.corpus_ids = list(corpus_ids)
+            self.texts = dict(texts)
+            self.retrievers = dict(retrievers)
         self.graph = graph
         self._lock = threading.Lock()
         self._counts: Counter[str] = Counter()
@@ -161,7 +176,10 @@ class SearchService:
         """Louvain communities of the entity graph with summaries (cached)."""
         if self.graph is None:
             raise KeyError("graph mode is not loaded")
-        with self._lock:
+        # Lock order is always the live index first, then the counters lock:
+        # a document change holds the first and then takes the second.
+        guard = self.live.lock.read() if self.live is not None else contextlib.nullcontext()
+        with guard, self._lock:
             if self._communities is None:
                 from neuralsearch.graph.communities import (
                     community_summaries,
@@ -171,6 +189,26 @@ class SearchService:
                 groups = detect_communities(self.graph)  # type: ignore[arg-type]
                 self._communities = community_summaries(self.graph, groups, max_communities=20)  # type: ignore[arg-type]
             return self._communities[:limit]
+
+    # --------------------------------------------------------------- documents
+    def _live(self) -> LiveIndex:
+        if self.live is None:
+            raise DocumentError("this service was started without document updates")
+        return self.live
+
+    def _changed(self) -> None:
+        with self._lock:
+            self._communities = None
+            self._counts["document_changes"] += 1
+
+    def add_documents(self, documents: list[NewDocument]) -> dict[str, Any]:
+        return self._live().add(documents)
+
+    def delete_document(self, doc_id: str) -> int:
+        return self._live().delete(doc_id)
+
+    def get_document(self, doc_id: str) -> dict[str, Any] | None:
+        return self._live().document(doc_id)
 
     # ----------------------------------------------------------------- metrics
     def snapshot(self) -> dict[str, Any]:
@@ -186,6 +224,7 @@ class SearchService:
                 "corpus": self.corpus_name,
                 "documents": len(self.corpus_ids),
                 "modes": self.modes,
+                "writable": self.live is not None,
             }
 
     def prometheus(self) -> str:
