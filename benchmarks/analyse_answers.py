@@ -301,9 +301,7 @@ def main(argv: list[str] | None = None) -> int:
                 ),
                 "refusals_that_would_pass": len(loose_pass),
                 "share_of_refusals": round(len(loose_pass) / max(len(refusals), 1), 4),
-                "mean_coverage": round(
-                    statistics.fmean(row["coverage"] for row in rows), 4
-                ),
+                "mean_coverage": round(statistics.fmean(row["coverage"] for row in rows), 4),
                 "mean_prefix_coverage": round(
                     statistics.fmean(row["coverage_prefix"] for row in rows), 4
                 ),

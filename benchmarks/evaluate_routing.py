@@ -79,9 +79,7 @@ def _correlation(xs: list[float], ys: list[float]) -> float:
         return 0.0
     mx, my = statistics.mean(xs), statistics.mean(ys)
     numerator = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=False))
-    denominator = math.sqrt(
-        sum((x - mx) ** 2 for x in xs) * sum((y - my) ** 2 for y in ys)
-    )
+    denominator = math.sqrt(sum((x - mx) ** 2 for x in xs) * sum((y - my) ** 2 for y in ys))
     return numerator / denominator if denominator else 0.0
 
 

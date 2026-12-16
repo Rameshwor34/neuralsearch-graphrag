@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "cpp" / "hnsw"
 BUILD = ROOT / "cpp" / "hnsw" / "build"
 
+
 def main() -> int:
     cmake = shutil.which("cmake") or r"C:\Program Files\CMake\bin\cmake.exe"
     exe = [cmake, "-S", str(SRC), "-B", str(BUILD), "-DNS_BUILD_PROFILE=ON"]
@@ -24,6 +25,7 @@ def main() -> int:
         print(r.stderr[-2000:], file=sys.stderr)
         return 1
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

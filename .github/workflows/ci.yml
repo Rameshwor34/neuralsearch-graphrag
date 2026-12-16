@@ -26,22 +26,51 @@ jobs:
       - name: Install dependencies (CPU only)
         run: |
           python -m pip install -U pip
-          python -m pip install -e ".[api,ingest]" numpy scipy requests tqdm networkx
-          python -m pip install pytest hypothesis pytest-cov ruff mypy rank_bm25
+          python -m pip install -e ".[api,ingest,test]"
 
       - name: Lint
-        run: ruff check src tests benchmarks
+        run: ruff check src tests benchmarks scripts
+
+      - name: Format
+        run: ruff format --check src tests benchmarks scripts
 
       - name: Type check
         run: mypy src
 
-      - name: Tests
-        run: pytest -q --cov=neuralsearch --cov-report=term-missing
+      - name: Build the C++ core
+        run: |
+          python scripts/build_cpp.py
+          python -c "from neuralsearch.hnsw import available_backends as a; b = a(); print(b); assert 'cpp' in b"
+
+      - name: Tests with a coverage gate
+        # fail_under in pyproject.toml; the C++ tests run because the core is built.
+        # -rs lists each skip and its reason; addopts already sets -q.
+        run: pytest -rs --cov=neuralsearch --cov-report=term-missing
 
       - name: Wheel ships the demo UI
         run: |
           python -m pip wheel --no-deps -w dist .
           python -m zipfile -l dist/neuralsearch-*.whl | grep -q "neuralsearch/api/static/index.html"
+
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install the API and Playwright
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e ".[api,ui]" pytest
+          python -m playwright install --with-deps chromium
+
+      - name: Browser tests of the demo UI
+        # These skip when Playwright is missing; here they must run.
+        run: pytest -q -rs tests/test_ui_smoke.py -o addopts="" -p no:cacheprovider 2>&1 | tee ui.log && ! grep -q SKIPPED ui.log
 
   docker:
     runs-on: ubuntu-latest
@@ -182,6 +211,15 @@ jobs:
               snippet = hit["highlights"][0]
               assert query in [snippet["text"][a:b] for a, b in snippet["spans"]], snippet
           PY
+
+      - name: Load test
+        run: |
+          # Unique queries, so every request does the real work and none is a cache hit.
+          python3 benchmarks/load_test.py --url http://127.0.0.1:8001 --mode bm25 \
+            --requests 400 --concurrency 16 --max-p95-ms 1000
+          python3 benchmarks/load_test.py --url http://127.0.0.1:8001 --mode hybrid \
+            --requests 200 --concurrency 8 --max-p95-ms 3000
+          curl -fsS http://127.0.0.1:8001/metrics | grep -E '^neuralsearch_(requests_total|errors_total|result_cache)' || true
 
       - name: Model revisions and embedding cache provenance
         run: |

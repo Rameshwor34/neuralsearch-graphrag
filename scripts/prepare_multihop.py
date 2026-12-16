@@ -92,9 +92,8 @@ def build_musique(limit: int) -> None:
         supporting: set[str] = set()
         for para in paragraphs:
             title = str(para.get("title") or para.get("idx"))
-            text = (
-                para.get("paragraph_text")
-                or " ".join(s.get("sentence_text", "") for s in para.get("sentences", []))
+            text = para.get("paragraph_text") or " ".join(
+                s.get("sentence_text", "") for s in para.get("sentences", [])
             )
             corpus.setdefault(title, text)
             if para.get("is_supporting"):

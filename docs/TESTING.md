@@ -14,8 +14,10 @@
 .venv/Scripts/python.exe -m mypy src/neuralsearch
 ```
 
-The CI workflow (`.github/workflows/ci.yml`) runs ruff, mypy and pytest on
-Python 3.10 and 3.12 for every push to `main`.
+The CI workflow (`.github/workflows/ci.yml`) runs ruff (lint and format), mypy,
+the C++ build and pytest with a coverage gate on Python 3.10 and 3.12, the
+Playwright UI tests in Chromium, and the Docker image with end-to-end and load
+checks, for every push and pull request to `main`.
 
 ## What is covered
 
@@ -42,6 +44,8 @@ Python 3.10 and 3.12 for every push to `main`.
 | `test_results.py` | result titles, document ids and metadata; highlight spans and windows; filters (case, lists, missing fields, booleans) on start-up and added documents; pages without gaps and the 1000-result limit; API validation; source file of folder corpora |
 | `test_concurrency.py` | result cache expiry, eviction and the stale-write guard; concurrent queries share encoder batches, a lone query is not delayed, an encoder error reaches every waiter; parallel hybrid gives the same ranking faster; document changes clear cached searches |
 | `test_guard.py` | instructions aimed at a model are flagged and ordinary text is not; passages cannot close their tags; the rules go in the system message; copied sentences score full support while invented and uncited ones do not; a planted passage never reaches the model; a drifting model answer is replaced; stem matching and its refusal note; light stemming; evaluation fields |
+| `test_rerank.py` | the reranker reorders the first stage, blends scores, loads its model lazily at the pinned revision and falls back to CPU, with a stand-in model |
+| `test_load_test.py` | the load-test script's percentiles, pass and fail gates, API key header, unique queries and cache share, against a small stand-in server |
 | `test_tokenizer.py` | English gives the same tokens in both tokenizers; accents, case and full-width letters fold; Nepali, Russian and Arabic words stay whole; Chinese splits into character pairs; BM25 finds Nepali and Chinese documents; highlights mark the right words in French, Nepali and Chinese; the router counts words in any script; the tokenizer setting and the multilingual model |
 | `test_integrity.py` | cached embeddings are reused only for the same model commit, settings and passage text; an edited passage, a new revision, a short vector file or a cache from an older version is re-encoded; revision pins and the Hugging Face cache lookup |
 | `test_dense_index_choice.py` | which dense index the API builds: exact below the size threshold, C++ HNSW above it, fallbacks, forced kinds and HNSW parameters |
@@ -65,6 +69,7 @@ is installed there.
 * No reference-based answer quality: there is no labelled question/answer set in
   the repo. The reference-free support score and the injection guard are tested
   in `test_guard.py`.
-* No load or concurrency test beyond `SearchService`'s lock-protected counters.
+* The load test (`benchmarks/load_test.py`) runs against the Docker image in CI,
+  not in pytest; `test_load_test.py` checks the script itself.
 * No full-corpus benchmark in CI: it takes hours on CPU. Benchmarks are run
   manually and their JSON records are committed instead.

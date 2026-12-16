@@ -1,6 +1,6 @@
 """Run only the HNSW recall-vs-QPS sweep for one dataset.
 
-    python scripts/run_sweep.py --dataset scifact --queries 60
+python scripts/run_sweep.py --dataset scifact --queries 60
 """
 
 from __future__ import annotations

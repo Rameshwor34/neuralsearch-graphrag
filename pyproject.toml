@@ -43,6 +43,18 @@ dev = [
     "pandas>=2.2",
     "beir>=2.0; platform_system != 'Windows'",
 ]
+# What CI needs to lint, type check and test: the dev tools without the
+# benchmark-report libraries, plus pybind11 to build the C++ core.
+test = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "hypothesis>=6.98",
+    "ruff>=0.5",
+    "mypy>=1.10",
+    "rank_bm25>=0.2.2",
+    "networkx>=3.2",
+    "pybind11>=2.12",
+]
 # Browser smoke tests for the demo UI (tests/test_ui_smoke.py). Needs a Chromium
 # download once: python -m playwright install chromium
 ui = ["playwright>=1.44"]
@@ -68,6 +80,16 @@ neuralsearch = ["_hnsw_cpp*.so", "_hnsw_cpp*.pyd"]
 testpaths = ["tests"]
 addopts = "-q"
 filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.coverage.run]
+source = ["neuralsearch"]
+
+[tool.coverage.report]
+# CI fails below this. Raise it as tests are added; never lower it to get green.
+fail_under = 84
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
 
 [tool.ruff]
 line-length = 100
