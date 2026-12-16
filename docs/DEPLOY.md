@@ -12,8 +12,12 @@ docker compose up --build
 
 The image installs CPU PyTorch (no CUDA in the container), so encoding is slower
 than on the GPU host but the API contract is identical. First start downloads the
-encoder (~90 MB) and SciFact (~1 MB), then the embeddings are cached in the
-`ns-cache` volume.
+encoder (~90 MB) and SciFact (~1 MB), then the embeddings and the entity graph are
+cached in the `ns-cache` volume. The cache holds data only (NumPy arrays read
+with `allow_pickle=False` and gzipped JSON for the graph), so a cache volume
+shared with or restored from somewhere else cannot run code in the container. A
+damaged or foreign cache file is rebuilt, not trusted; graph caches from before
+this format (`*.pkl`) are ignored and can be deleted.
 
 How the image is built (`docker/Dockerfile`):
 

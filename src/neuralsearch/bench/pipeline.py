@@ -7,6 +7,7 @@ each additional configuration costs only its own retrieval pass.
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -28,6 +29,8 @@ from neuralsearch.lexical.splade import (
     SpladeRetriever,
 )
 from neuralsearch.retrieval import Retriever, RunOutcome, evaluate_retriever, save_record
+
+logger = logging.getLogger(__name__)
 
 
 class BenchmarkRunner:
@@ -163,9 +166,7 @@ class BenchmarkRunner:
             )
             build = encoder.last_build_time_s
             self._splade_matrices[key] = (matrix, build)
-            self.build_log.append(
-                {"config": f"splade-{encoder.short_name}", "build_time_s": build}
-            )
+            self.build_log.append({"config": f"splade-{encoder.short_name}", "build_time_s": build})
         matrix, build = self._splade_matrices[key]
         return SpladeRetriever(encoder, self.doc_ids, matrix, label=label, build_time_s=build)
 
@@ -204,7 +205,12 @@ class BenchmarkRunner:
         switching extractors never silently reuses another graph.
         """
         from neuralsearch.config import CACHE_DIR
-        from neuralsearch.graph.build import build_graph, load_graph, save_graph
+        from neuralsearch.graph.build import (
+            GraphCacheError,
+            build_graph,
+            load_graph,
+            save_graph,
+        )
         from neuralsearch.graph.entities import EntityExtractor
         from neuralsearch.graph.retriever import GraphRetriever
 
@@ -215,11 +221,15 @@ class BenchmarkRunner:
         key = (loaded, model_name)
         if key not in self._graphs:
             safe_model = "".join(c if c.isalnum() or c in "-_" else "_" for c in model_name)
-            cache_name = f"{self.name}-{len(self.doc_ids)}-{loaded}-{safe_model}.pkl"
+            cache_name = f"{self.name}-{len(self.doc_ids)}-{loaded}-{safe_model}.json.gz"
             cache = CACHE_DIR / "graphs" / cache_name
+            graph_obj = None
             if cache.exists():
-                graph_obj = load_graph(str(cache))
-            else:
+                try:
+                    graph_obj = load_graph(str(cache))
+                except GraphCacheError as exc:
+                    logger.warning("rebuilding the graph: %s", exc)
+            if graph_obj is None:
                 graph_obj = build_graph(self.text_by_id, extractor=candidate, progress=True)
                 try:
                     save_graph(graph_obj, str(cache))

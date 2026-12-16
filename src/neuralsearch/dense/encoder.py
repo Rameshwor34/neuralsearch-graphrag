@@ -171,7 +171,7 @@ class Encoder:
         """
         path = self.cache_path(dataset)
         if path.exists() and not force:
-            cached = np.load(path, mmap_mode="r")
+            cached = np.load(path, mmap_mode="r", allow_pickle=False)
             if cached.ndim == 2 and (expected_count is None or cached.shape[0] == expected_count):
                 return np.asarray(cached, dtype=np.float32)
 
