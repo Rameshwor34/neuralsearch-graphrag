@@ -642,6 +642,32 @@ The corpus name carries a fingerprint of its content, so embeddings and the
 graph are rebuilt whenever a document changes. In Docker, mount the folder and
 uncomment `NEURALSEARCH_CORPUS` in [`docker-compose.yml`](docker-compose.yml).
 
+### Adding and removing documents while it runs
+
+The API takes changes without a restart. A new or replaced document is
+searchable in every mode as soon as the call returns: BM25 is rebuilt, the new
+passages are encoded once and appended to the vector index, and the entity
+graph gains their entities. Deleted passages are skipped at once and dropped
+from the vector index when they pass a fifth of it.
+
+```bash
+curl -X POST localhost:8000/documents -H "X-API-Key: $ADMIN_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"documents": [{"id": "kettle-warranty", "title": "Kettle warranty",
+       "text": "Every kettle has a two year warranty.", "metadata": {"lang": "en"}}]}'
+curl localhost:8000/documents/kettle-warranty -H "X-API-Key: $KEY"
+curl -X DELETE localhost:8000/documents/kettle-warranty -H "X-API-Key: $ADMIN_KEY"
+```
+
+Posting an id that exists replaces it. Long texts are split into passages
+(`kettle-warranty#0`, `#1`, ...) and deleted together. Up to 256 documents go
+in one call. Changes are written to an append-only log with the new vectors next
+to it (`<cache>/store/<corpus>/`, or `NEURALSEARCH_STORE`), and replayed on the
+next start without encoding again. Writes need a key: with
+`NEURALSEARCH_ADMIN_KEYS` set only those keys may change documents, otherwise
+any API key may; with no keys at all writes are refused unless
+`NEURALSEARCH_OPEN_WRITES=1`.
+
 ## API
 
 | Endpoint | Purpose |
@@ -652,6 +678,9 @@ uncomment `NEURALSEARCH_CORPUS` in [`docker-compose.yml`](docker-compose.yml).
 | `GET /explain` | score and rank per mode for one document, plus the graph path |
 | `GET /communities` | Louvain communities of the entity graph with summaries |
 | `GET /modes` | the modes the service knows and the ones loaded right now |
+| `POST /documents` | add documents, or replace those whose id exists (needs a key that may write) |
+| `GET /documents/{id}` | a document's passages and metadata |
+| `DELETE /documents/{id}` | delete a document and all its passages (needs a key that may write) |
 | `GET /health` | `ok`, `starting` or `failed`, uptime, counters, loaded modes, corpus name |
 | `GET /health/live` | 200 while the process runs (liveness probe) |
 | `GET /health/ready` | 200 once every index is built, 503 while starting or after a failed build (readiness probe) |
@@ -669,6 +698,11 @@ Configuration is by environment variable:
 | `NEURALSEARCH_DEVICE` | `auto` | `cpu`, `cuda` or `auto` |
 | `NEURALSEARCH_LLM` | empty (extractive) | `ollama` for local LLM prose |
 | `NEURALSEARCH_API_KEYS` / `NEURALSEARCH_API_KEYS_FILE` | empty (open) | comma-separated keys, or a file with one per line; when set, every route but `/` and the `/health` probes needs `X-API-Key` or `Authorization: Bearer` |
+| `NEURALSEARCH_ADMIN_KEYS` / `NEURALSEARCH_ADMIN_KEYS_FILE` | empty | keys that may change documents (they can read too); when set, other keys can only read |
+| `NEURALSEARCH_OPEN_WRITES` | empty | `1` allows document changes with no keys at all (local use only) |
+| `NEURALSEARCH_WRITE_TIMEOUT_S` | `300` | seconds a document change may take before it answers 504 |
+| `NEURALSEARCH_STORE` | `<cache>/store` | where document changes are kept; `off` keeps them in memory only |
+| `NEURALSEARCH_DOCUMENT_API` | `on` | `off` serves a fixed corpus with no document changes |
 | `NEURALSEARCH_RATE_LIMIT` | empty (off) | for example `60/minute`, per key (or per client address without keys); over it the API answers 429 with `Retry-After` |
 | `NEURALSEARCH_CORS_ORIGINS` | empty (same origin) | comma-separated browser origins allowed to call the API |
 | `NEURALSEARCH_MAX_CONCURRENCY` | `4` | search, answer and explain calls allowed to run at once; the rest wait |
@@ -770,7 +804,7 @@ What is still open and what blocks it. Details are in
 
 | Item | Status | What it needs |
 |---|---|---|
-| Incremental ingestion | not started | content hashing per document and append-only updates to BM25 postings, vectors and the graph, with a deletion path; done when one new document changes under 1 % of index entries and ranks the same as a full rebuild |
+| Incremental ingestion | mostly done | the documents API adds, replaces and deletes at run time; vectors and the graph grow in place and changes survive restarts. BM25 is still rebuilt on each change (fine to about 100k passages); append-only postings would remove that |
 | Answer faithfulness | blocked on data | a reference question/answer set or a fixed-judge protocol |
 | FiQA dense and hybrid | blocked on hardware | about 6 hours of CPU encoding, minutes on a GPU with the same script |
 | Graph on FiQA | measured, not worth it yet | a faster or better extractor (`en_core_web_sm` would take about 1.9 hours for +0.001 nDCG) |

@@ -267,7 +267,8 @@ class Answerer:
         min_coverage: float = 0.5,
     ) -> None:
         self.retrievers = dict(retrievers)
-        self.texts = dict(texts)
+        # A reference, not a copy: documents added at run time must be quotable.
+        self.texts = texts
         self.llm = llm
         self.max_passages = max_passages
         self.max_chars = max_chars

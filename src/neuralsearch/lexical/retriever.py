@@ -29,6 +29,13 @@ class BM25Retriever:
         if label:
             self.name = label
 
+    def rebuild(self, doc_ids: Sequence[str], texts: Sequence[str]) -> None:
+        """Rebuild over a new collection and swap it in (readers keep working)."""
+        start = time.perf_counter()
+        index = BM25Index(self.config).build(doc_ids, texts)
+        self.build_time_s = time.perf_counter() - start
+        self.index = index
+
     def search(self, query: str, k: int = 100) -> list[tuple[str, float]]:
         return self.index.search(query, top_k=k)
 

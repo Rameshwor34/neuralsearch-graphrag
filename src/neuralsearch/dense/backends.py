@@ -57,6 +57,31 @@ class VectorIndex(ABC):
         self.build_time_s = time.perf_counter() - start
         return self
 
+    def add(self, vectors: np.ndarray) -> VectorIndex:
+        """Append vectors; their ids continue from the current size.
+
+        Backends that can grow in place (flat, FAISS, hnswlib, our HNSW) do so;
+        the default rebuilds over all vectors. Callers serialise ``add`` against
+        searches (see ``neuralsearch.api.store``): graph indexes are not safe
+        to grow while another thread walks them.
+        """
+        matrix = _l2_normalise(vectors)
+        if matrix.shape[0] == 0:
+            return self
+        if matrix.shape[1] != self.dim:
+            raise ValueError(f"expected dim {self.dim}, got {matrix.shape[1]}")
+        if self.vectors is None:
+            return self.build(matrix)
+        start = len(self.vectors)
+        self.vectors = np.vstack([self.vectors, matrix])
+        self._add(matrix, start)
+        return self
+
+    def _add(self, vectors: np.ndarray, start: int) -> None:
+        """Grow the index with ``vectors`` (ids ``start``...); default rebuilds."""
+        assert self.vectors is not None
+        self._build(self.vectors)
+
     def search(self, query: np.ndarray, k: int = 10) -> tuple[list[int], list[float]]:
         return self._search(_l2_normalise(query)[0], k)
 
@@ -97,6 +122,10 @@ class FlatIndex(VectorIndex):
     def _build(self, vectors: np.ndarray) -> None:
         self._size_bytes = int(vectors.nbytes)
 
+    def _add(self, vectors: np.ndarray, start: int) -> None:
+        assert self.vectors is not None
+        self._size_bytes = int(self.vectors.nbytes)
+
     def _search(self, query: np.ndarray, k: int) -> tuple[list[int], list[float]]:
         assert self.vectors is not None
         scores = self.vectors @ query
@@ -115,6 +144,10 @@ class FaissFlatIndex(VectorIndex):
         self._index = faiss.IndexFlatIP(self.dim)
         self._index.add(vectors)
         self._size_bytes = int(vectors.nbytes)
+
+    def _add(self, vectors: np.ndarray, start: int) -> None:
+        self._index.add(vectors)
+        self._size_bytes += int(vectors.nbytes)
 
     def _search(self, query: np.ndarray, k: int) -> tuple[list[int], list[float]]:
         size = self.vectors.shape[0] if self.vectors is not None else 0
@@ -142,6 +175,10 @@ class FaissHNSWIndex(VectorIndex):
         index.add(vectors)
         self._index = index
         self._size_bytes = int(vectors.nbytes + vectors.shape[0] * self.M * 2 * 4)
+
+    def _add(self, vectors: np.ndarray, start: int) -> None:
+        self._index.add(vectors)
+        self._size_bytes += int(vectors.nbytes + vectors.shape[0] * self.M * 2 * 4)
 
     def _search(self, query: np.ndarray, k: int) -> tuple[list[int], list[float]]:
         scores, ids = self._index.search(query[None, :], k)
@@ -181,6 +218,13 @@ class HnswlibIndex(VectorIndex):
         index.set_ef(self.ef_search)
         self._index = index
         self._size_bytes = int(vectors.nbytes + len(vectors) * self.M * 2 * 4)
+
+    def _add(self, vectors: np.ndarray, start: int) -> None:
+        needed = start + len(vectors)
+        if needed > self._index.get_max_elements():
+            self._index.resize_index(max(needed, 2 * self._index.get_max_elements()))
+        self._index.add_items(vectors, np.arange(start, needed))
+        self._size_bytes += int(vectors.nbytes + len(vectors) * self.M * 2 * 4)
 
     def _search(self, query: np.ndarray, k: int) -> tuple[list[int], list[float]]:
         size = self.vectors.shape[0] if self.vectors is not None else 0
@@ -229,6 +273,10 @@ class OwnHNSWIndex(VectorIndex):
             ef_search=self.ef_search,
             seed=self.seed,
         )
+        self._graph.add_batch(vectors)
+        self._size_bytes = int(self._graph.stats()["memory_bytes"])
+
+    def _add(self, vectors: np.ndarray, start: int) -> None:
         self._graph.add_batch(vectors)
         self._size_bytes = int(self._graph.stats()["memory_bytes"])
 

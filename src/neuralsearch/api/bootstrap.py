@@ -74,10 +74,64 @@ def build_service(
         except Exception as exc:
             print(f"[api] graph mode disabled: {exc}")
 
-    return SearchService(
+    live = make_live_index(runner, bm25=bm25, dense=dense, graph=graph)
+    service = SearchService(
         corpus_ids=runner.doc_ids,
         texts=runner.text_by_id,
         retrievers=retrievers,
         graph=graph,
         corpus_name=runner.name,
+        live=live,
+    )
+    if live is not None and live.store is not None:
+        replayed = live.replay()
+        if replayed["operations"]:
+            print(f"[api] applied {replayed['operations']} stored document change(s)")
+    return service
+
+
+def store_root(corpus_name: str) -> Any:
+    """Where document changes for this corpus are kept.
+
+    ``NEURALSEARCH_STORE`` names the parent folder (default ``<cache>/store``);
+    each corpus gets its own subfolder, so switching corpora never mixes them.
+    ``NEURALSEARCH_STORE=off`` keeps changes in memory only.
+    """
+    from pathlib import Path
+
+    from neuralsearch.config import CACHE_DIR
+
+    setting = os.environ.get("NEURALSEARCH_STORE", "").strip()
+    if setting.lower() in {"off", "none", "0"}:
+        return None
+    base = Path(setting) if setting else CACHE_DIR / "store"
+    safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in corpus_name) or "corpus"
+    return base / safe
+
+
+def make_live_index(runner: Any, bm25: Any, dense: Any, graph: Any) -> Any:
+    """Wire the runner's indexes into a LiveIndex (None when writes are off)."""
+    if os.environ.get("NEURALSEARCH_DOCUMENT_API", "on").strip().lower() in {"off", "0"}:
+        return None
+    from neuralsearch.api.store import DocumentStore, LiveIndex
+    from neuralsearch.data.corpus import (
+        DEFAULT_CHUNK_WORDS,
+        DEFAULT_OVERLAP_WORDS,
+        chunk_words,
+    )
+
+    max_words = int(os.environ.get("NEURALSEARCH_CHUNK_WORDS", DEFAULT_CHUNK_WORDS))
+    overlap = int(os.environ.get("NEURALSEARCH_CHUNK_OVERLAP", DEFAULT_OVERLAP_WORDS))
+    root = store_root(runner.name)
+    return LiveIndex(
+        texts=runner.text_by_id,
+        corpus_ids=list(runner.doc_ids),
+        bm25=bm25,
+        dense=dense,
+        graph=graph,
+        encode=lambda texts: runner.encoder().encode_passages(list(texts)),
+        encoder_name=runner.encoder().spec.hf_name,
+        chunk=lambda text: chunk_words(text, max_words=max_words, overlap=overlap),
+        chunk_signature=f"words:{max_words}/{overlap}",
+        store=DocumentStore(root) if root is not None else None,
     )

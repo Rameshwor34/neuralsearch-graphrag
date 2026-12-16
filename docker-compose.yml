@@ -15,6 +15,7 @@ services:
       # NEURALSEARCH_CORPUS: /app/corpus
       # Before exposing the port beyond this machine, require keys and limit load:
       # NEURALSEARCH_API_KEYS: change-me
+      # NEURALSEARCH_ADMIN_KEYS: change-me-too    # may add and delete documents
       # NEURALSEARCH_RATE_LIMIT: 60/minute
     volumes:
       # Keep the downloaded data, embeddings and models between restarts.

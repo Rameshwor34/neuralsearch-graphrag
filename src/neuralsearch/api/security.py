@@ -10,6 +10,13 @@ needs:
 ``NEURALSEARCH_API_KEYS_FILE``
     A file with one key per line (``#`` comments allowed), for secrets mounted
     by Docker or Kubernetes. Combined with ``NEURALSEARCH_API_KEYS``.
+``NEURALSEARCH_ADMIN_KEYS`` / ``NEURALSEARCH_ADMIN_KEYS_FILE``
+    Keys that may also add and delete documents. When set, only these keys
+    may change documents; when unset, any API key may. With no keys at all,
+    document changes are refused unless ``NEURALSEARCH_OPEN_WRITES=1``.
+``NEURALSEARCH_WRITE_TIMEOUT_S``
+    Seconds a document change may take before it answers 504 (default 300);
+    encoding a large batch takes longer than a search.
 ``NEURALSEARCH_METRICS_PUBLIC``
     ``1`` leaves ``/metrics`` open for a scraper on a private network.
 ``NEURALSEARCH_RATE_LIMIT``
@@ -80,6 +87,9 @@ def _read_keys(inline: str, file: str) -> frozenset[str]:
 @dataclass(frozen=True)
 class SecuritySettings:
     api_keys: frozenset[str] = frozenset()
+    admin_keys: frozenset[str] = frozenset()
+    open_writes: bool = False
+    write_timeout_s: float = 300.0
     metrics_public: bool = False
     rate: tuple[int, float] | None = None
     cors_origins: tuple[str, ...] = ()
@@ -99,6 +109,12 @@ class SecuritySettings:
             api_keys=_read_keys(
                 env.get("NEURALSEARCH_API_KEYS", ""), env.get("NEURALSEARCH_API_KEYS_FILE", "")
             ),
+            admin_keys=_read_keys(
+                env.get("NEURALSEARCH_ADMIN_KEYS", ""),
+                env.get("NEURALSEARCH_ADMIN_KEYS_FILE", ""),
+            ),
+            open_writes=env.get("NEURALSEARCH_OPEN_WRITES", "").strip() in {"1", "true"},
+            write_timeout_s=float(env.get("NEURALSEARCH_WRITE_TIMEOUT_S", "300")),
             metrics_public=env.get("NEURALSEARCH_METRICS_PUBLIC", "").strip() in {"1", "true"},
             rate=_parse_rate(env.get("NEURALSEARCH_RATE_LIMIT", "")),
             cors_origins=tuple(
@@ -112,7 +128,11 @@ class SecuritySettings:
 
     @property
     def auth_enabled(self) -> bool:
-        return bool(self.api_keys)
+        return bool(self.api_keys or self.admin_keys)
+
+    @property
+    def all_keys(self) -> frozenset[str]:
+        return self.api_keys | self.admin_keys
 
 
 @dataclass
@@ -178,10 +198,8 @@ class Guard:
             client = request.client.host if request.client else "unknown"
             return f"ip-{client}"
         presented = _presented_key(request)
-        if presented is not None:
-            for key in self.settings.api_keys:
-                if hmac.compare_digest(presented.encode("utf-8"), key.encode("utf-8")):
-                    return key_id(key)
+        if presented is not None and _matches(presented, self.settings.all_keys):
+            return key_id(presented)
         raise HTTPException(
             status_code=401,
             detail="missing or invalid API key",
@@ -206,6 +224,26 @@ class Guard:
         request.state.caller = caller
         return caller
 
+    async def write_access(self, request: Request) -> str:
+        """FastAPI dependency for routes that change documents."""
+        settings = self.settings
+        if not settings.auth_enabled and not settings.open_writes:
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "document changes need an API key: set NEURALSEARCH_ADMIN_KEYS "
+                    "(or NEURALSEARCH_API_KEYS), or NEURALSEARCH_OPEN_WRITES=1 for local use"
+                ),
+            )
+        caller = self.authenticate(request)
+        if settings.admin_keys:
+            presented = _presented_key(request) or ""
+            if not _matches(presented, settings.admin_keys):
+                raise HTTPException(status_code=403, detail="this key may not change documents")
+        self.limit(caller)
+        request.state.caller = caller
+        return caller
+
     async def metrics_access(self, request: Request) -> None:
         if not self.settings.metrics_public:
             self.authenticate(request)
@@ -218,9 +256,11 @@ class Guard:
             self._loop = loop
         return self._slots
 
-    async def run(self, func: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+    async def run(
+        self, func: Callable[..., T], *args: Any, timeout_s: float | None = None, **kwargs: Any
+    ) -> T:
         """Run blocking ``func`` in the thread pool within the concurrency and time limits."""
-        timeout = self.settings.request_timeout_s
+        timeout = timeout_s or self.settings.request_timeout_s
         deadline = time.monotonic() + timeout
         slots = self._semaphore()
         try:
@@ -240,6 +280,14 @@ class Guard:
         except asyncio.TimeoutError as exc:
             task.add_done_callback(_consume_exception)
             raise HTTPException(status_code=504, detail="request timed out") from exc
+
+
+def _matches(presented: str, keys: frozenset[str]) -> bool:
+    """Constant-time comparison against every key (no early exit on a match)."""
+    found = False
+    for key in keys:
+        found |= hmac.compare_digest(presented.encode("utf-8"), key.encode("utf-8"))
+    return found
 
 
 def _consume_exception(task: asyncio.Future[Any]) -> None:

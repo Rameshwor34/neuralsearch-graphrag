@@ -75,6 +75,16 @@ probes and the demo page stay open; the page asks for a key the first time the A
 401 and keeps it in that browser only. Keys are compared in constant time and
 appear in metrics and logs only as a short hash.
 
+Document changes (`POST /documents`, `DELETE /documents/{id}`) need a key that
+may write. Give your back office its own key in `NEURALSEARCH_ADMIN_KEYS` and
+keep the shop front on a read-only key in `NEURALSEARCH_API_KEYS`; when only
+`NEURALSEARCH_API_KEYS` is set, every key may write. With no keys, writes are
+refused unless `NEURALSEARCH_OPEN_WRITES=1`. Changes are kept in the cache
+volume (`/app/cache/store/<corpus>/`): an append-only `log.jsonl` and one
+`.npy` file of vectors per call. Back up that folder with the rest of the
+volume; the next start replays it. To start again from the base corpus, delete
+the folder.
+
 Search, answer, compare, explain and communities calls run at most
 `NEURALSEARCH_MAX_CONCURRENCY` at a time (default 4). A call that waits longer
 than `NEURALSEARCH_REQUEST_TIMEOUT_S` (default 30) for a slot gets 503 with
