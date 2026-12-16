@@ -196,3 +196,23 @@ def test_query_entities_seed_the_walk(graph_obj):
         )
     with pytest.raises(ValueError):
         GraphRetriever(graph_obj, _StubRetriever([]), query_entity_weight=1.0)
+
+
+def test_title_links_connect_a_mention_to_the_named_passage():
+    docs = {
+        "a": "Pierre Curie shared the prize with Marie Curie in 1903.",
+        "b": "She was born in Warsaw and studied in Paris.",
+        "c": "Rome is the capital of Italy.",
+        "d": "Lisbon is the capital of Portugal.",
+        "e": "Oslo is the capital of Norway.",
+        "f": "Bern is the capital of Switzerland.",
+        "g": "Vienna is the capital of Austria.",
+        "h": "Madrid is the capital of Spain.",
+    }
+    titles = {"a": "Pierre Curie", "b": "Marie Curie"}
+    extractor = EntityExtractor(backend="regex")
+    plain = build_graph(docs, extractor=extractor, progress=False)
+    linked = build_graph(docs, extractor=extractor, progress=False, titles=titles)
+    assert "b" not in plain.passages_for("marie curie")
+    assert set(linked.passages_for("marie curie")) == {"a", "b"}
+    assert "marie curie" in linked.entities_for("b")

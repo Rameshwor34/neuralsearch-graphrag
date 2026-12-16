@@ -91,6 +91,9 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
                 graph = runner.graph(runner.hybrid(), label=label)
                 graph.query_entity_weight = args.query_entities
                 runner.run(graph, label)
+            if args.title_links:
+                label = "graph-hybrid-ppr-tl"
+                runner.run(runner.graph(runner.hybrid(), label=label, title_links=True), label)
         except Exception as exc:  # graph build is the most fragile stage
             print(f"  graph mode failed: {exc}")
 
@@ -153,6 +156,11 @@ def main(argv: list[str] | None = None) -> int:
         type=float,
         default=0.0,
         help="also run graph-hybrid-ppr-qe, giving query entities this share of the PPR seed mass",
+    )
+    parser.add_argument(
+        "--title-links",
+        action="store_true",
+        help="also run graph-hybrid-ppr-tl, with every passage linked to its title entity",
     )
     parser.add_argument("--sweep", action="store_true", help="run the recall-vs-QPS sweep")
     parser.add_argument("--sweep-queries", type=int, default=100)

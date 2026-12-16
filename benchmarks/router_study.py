@@ -65,7 +65,9 @@ def collect(args: argparse.Namespace, name: str) -> dict[str, list[QueryRow]]:
         graph_model=args.graph_model,
     )
     hybrid = runner.hybrid()
-    graph = runner.graph(runner.hybrid(), hops=args.hops, label="graph-hybrid-ppr")
+    graph = runner.graph(
+        runner.hybrid(), hops=args.hops, label="graph-hybrid-ppr", title_links=args.title_links
+    )
     queries = {qid: runner.dataset.queries[qid] for qid in runner.query_ids}
     print(f"{len(runner.doc_ids)} documents, {len(queries)} queries")
     runs, latencies = _run_modes_interleaved({"hybrid": hybrid, "graph": graph}, queries, top_k=100)
@@ -125,6 +127,9 @@ def main(argv: list[str] | None = None) -> int:
         "--graph-extractor", default="blank", choices=["auto", "spacy", "blank", "regex"]
     )
     parser.add_argument("--graph-model", default="en_core_web_sm")
+    parser.add_argument(
+        "--title-links", action="store_true", help="link every passage to its title entity"
+    )
     args = parser.parse_args(argv)
     args.metrics = [m.strip() for m in args.metrics.split(",") if m.strip()]
 

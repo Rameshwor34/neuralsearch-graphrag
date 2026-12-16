@@ -91,7 +91,7 @@ class BenchmarkRunner:
         self._splade_encoders: dict[tuple[str, int], SpladeEncoder] = {}
         self._splade_matrices: dict[tuple[str, str, int], tuple[Any, float]] = {}
         self._reranker: Any = None
-        self._graphs: dict[tuple[str, str], Any] = {}
+        self._graphs: dict[tuple[str, str, bool], Any] = {}
         self.records: list[dict[str, Any]] = []
         self.build_log: list[dict[str, Any]] = []
 
@@ -217,6 +217,7 @@ class BenchmarkRunner:
         label: str = "graph-hybrid-ppr",
         extractor: str | None = None,
         model: str | None = None,
+        title_links: bool = False,
     ) -> Any:
         """Graph retrieval over a cached entity-passage graph.
 
@@ -225,6 +226,9 @@ class BenchmarkRunner:
         so recorded graph numbers reproduce whether or not ``en_core_web_sm`` is
         installed. The cache file is keyed by the resolved backend and model, so
         switching extractors never silently reuses another graph.
+
+        ``title_links`` links every passage to the entity that names it (its
+        title), so mentions of an article's subject lead to that article.
         """
         from neuralsearch.config import CACHE_DIR
         from neuralsearch.graph.build import (
@@ -240,10 +244,11 @@ class BenchmarkRunner:
         model_name = model or self.graph_model
         candidate = EntityExtractor(backend=preferred, model=model_name)
         loaded = candidate.loaded_backend
-        key = (loaded, model_name)
+        key = (loaded, model_name, title_links)
         if key not in self._graphs:
             safe_model = "".join(c if c.isalnum() or c in "-_" else "_" for c in model_name)
-            cache_name = f"{self.name}-{len(self.doc_ids)}-{loaded}-{safe_model}.json.gz"
+            suffix = "-titles" if title_links else ""
+            cache_name = f"{self.name}-{len(self.doc_ids)}-{loaded}-{safe_model}{suffix}.json.gz"
             cache = CACHE_DIR / "graphs" / cache_name
             graph_obj = None
             if cache.exists():
@@ -252,14 +257,22 @@ class BenchmarkRunner:
                 except GraphCacheError as exc:
                     logger.warning("rebuilding the graph: %s", exc)
             if graph_obj is None:
-                graph_obj = build_graph(self.text_by_id, extractor=candidate, progress=True)
+                titles = None
+                if title_links:
+                    titles = {
+                        doc_id: self.dataset.corpus[doc_id].get("title", "")
+                        for doc_id in self.doc_ids
+                    }
+                graph_obj = build_graph(
+                    self.text_by_id, extractor=candidate, progress=True, titles=titles
+                )
                 try:
                     save_graph(graph_obj, str(cache))
                 except OSError:  # pragma: no cover - cache is best effort
                     pass
             self._graphs[key] = graph_obj
             self.build_log.append(
-                {"config": f"graph-{loaded}", "build_time_s": graph_obj.build_time_s}
+                {"config": f"graph-{loaded}{suffix}", "build_time_s": graph_obj.build_time_s}
             )
         return GraphRetriever(self._graphs[key], base=base, hops=hops, label=label)
 

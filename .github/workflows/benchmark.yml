@@ -36,6 +36,9 @@ on:
       speed:
         description: Arguments for benchmarks/rerank_speed.py, run last (empty skips it)
         default: ""
+      spacy_model:
+        description: spaCy model to install for --graph-extractor spacy (empty skips it)
+        default: ""
 
 permissions:
   contents: read
@@ -54,6 +57,7 @@ jobs:
       STUDY: ${{ inputs.study }}
       FUSION: ${{ inputs.fusion }}
       SPEED: ${{ inputs.speed }}
+      SPACY_MODEL: ${{ inputs.spacy_model }}
     steps:
       - uses: actions/checkout@v4
 
@@ -67,6 +71,12 @@ jobs:
           python -m pip install -U pip
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -e ".[dense,rerank,test]" matplotlib pandas
+
+      - name: Install the spaCy model
+        if: inputs.spacy_model != ''
+        run: |
+          python -m pip install -e ".[graph]"
+          python -m spacy download "$SPACY_MODEL"
 
       - name: Build the C++ core
         run: python scripts/build_cpp.py

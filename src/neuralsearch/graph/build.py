@@ -10,6 +10,12 @@ w(e, p) = (1 + ln(tf(e, p))) * ln(1 + N / df(e))
 so a term that appears once in a rare entity-heavy passage outweighs one that
 appears everywhere. Very common entities are dropped: they link everything and
 distinguish nothing.
+
+With ``titles`` (``{doc_id: title}``, e.g. Wikipedia paragraphs) every passage is
+also linked to the entity that names it, counted as ``title_tf`` mentions. A
+passage that mentions "Marie Curie" then reaches the passage titled
+"Marie Curie" in two steps, which is the hyperlink structure multi-hop questions
+are written against. It needs no model and no LLM.
 """
 
 from __future__ import annotations
@@ -19,7 +25,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from neuralsearch.graph.entities import EntityExtractor
+from neuralsearch.graph.entities import EntityExtractor, normalise_entity
 
 PASSAGE_PREFIX = "p:"
 ENTITY_PREFIX = "e:"
@@ -101,8 +107,14 @@ def build_graph(
     max_df_ratio: float = 0.25,
     max_docs: int | None = None,
     progress: bool = True,
+    titles: Mapping[str, str] | None = None,
+    title_tf: int = 2,
 ) -> EntityPassageGraph:
-    """Build the bipartite graph from ``{doc_id: text}``."""
+    """Build the bipartite graph from ``{doc_id: text}``.
+
+    ``titles`` adds title links (see the module docstring); each passage's title
+    entity counts as ``title_tf`` occurrences in that passage.
+    """
     import time
 
     import networkx as nx
@@ -117,6 +129,12 @@ def build_graph(
     extractor = extractor or EntityExtractor()
     start = time.perf_counter()
     per_doc = extractor.extract_batch([text for _, text in items], progress=progress)
+    if titles:
+        per_doc = [
+            entities + [title] * max(1, title_tf) if title else entities
+            for (doc_id, _), entities in zip(items, per_doc, strict=False)
+            for title in [normalise_entity(titles.get(doc_id, ""))]
+        ]
 
     doc_freq: dict[str, int] = {}
     for entities in per_doc:
