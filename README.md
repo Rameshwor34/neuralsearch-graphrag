@@ -67,6 +67,7 @@ corpus with fixed queries and fixed seeds.
 - [Milestones](#milestones)
 - [Roadmap](#roadmap)
 - [Documentation](#documentation)
+- [Third-party models and data](#third-party-models-and-data)
 - [References](#references)
 
 ## Architecture
@@ -478,9 +479,11 @@ python benchmarks/evaluate_stemming.py --dataset scifact --queries 300
 
 [`integrations/shopassist/`](integrations/shopassist) holds a Chroma-shaped
 adapter (`query(query_texts, n_results, where)`) and the before/after
-measurement. The catalogue is a generated 240-product sample: ShopAssist's
-Chroma store is not on this machine, and the queries are derived from the
-products the way a shopper would phrase them. `chromadb` is not installed, so the
+measurement. The catalogue is a generated 240-product sample, and the queries
+are derived from the products the way a shopper would phrase them. The public
+ShopAssist AI repository cannot stand in for it: its mock catalogue holds 3
+products and a short FAQ, and the Chroma store it commits is empty (checked on
+2026-12-16), which is too little to rank. `chromadb` is not installed, so the
 baseline is the documented equivalent of Chroma's default:
 [`all-MiniLM-L6-v2`](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)
 plus HNSW cosine at the default `ef`
@@ -931,6 +934,27 @@ What is still open and what blocks it. Details are in
 | [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) | the machine and toolchain the numbers were measured on |
 | [`docs/ASSUMPTIONS.md`](docs/ASSUMPTIONS.md) | decisions taken along the way and when to revisit them |
 | [`docs/math/`](docs/math) | BM25, RRF, HNSW and GraphRAG notes |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | setting up, the checks a pull request must pass, reporting bugs |
+| [`SECURITY.md`](SECURITY.md) | reporting a vulnerability privately, and what the service protects |
+
+## Third-party models and data
+
+The code is under the licence in [`LICENSE`](LICENSE). The models it downloads
+and the datasets it benchmarks on are not part of the repository and keep
+their own licences, which can be stricter. Check each one before you ship it in
+a paid product.
+
+| Used for | Name |
+|---|---|
+| dense retrieval (default) | [`BAAI/bge-small-en-v1.5`](https://huggingface.co/BAAI/bge-small-en-v1.5) |
+| reranking (default) | [`cross-encoder/ms-marco-MiniLM-L-6-v2`](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) |
+| learned sparse retrieval | [`naver/splade-cocondenser-ensembledistil`](https://huggingface.co/naver/splade-cocondenser-ensembledistil) |
+| other dense options | [`BAAI/bge-base-en-v1.5`](https://huggingface.co/BAAI/bge-base-en-v1.5), [`intfloat/e5-small-v2`](https://huggingface.co/intfloat/e5-small-v2), [`intfloat/multilingual-e5-small`](https://huggingface.co/intfloat/multilingual-e5-small) |
+| entity extraction (optional) | spaCy [`en_core_web_sm`](https://spacy.io/models/en#en_core_web_sm) |
+| benchmarks | SciFact, FiQA and HotpotQA through [BEIR](https://github.com/beir-cellar/beir) |
+
+Your own documents, served through `NEURALSEARCH_CORPUS` or
+`NEURALSEARCH_COLLECTIONS`, need none of the benchmark datasets.
 
 ## References
 
