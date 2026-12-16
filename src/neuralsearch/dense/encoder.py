@@ -13,6 +13,9 @@ one table and are applied in one place.
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
+import os
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +23,14 @@ from typing import Any
 
 import numpy as np
 
+from neuralsearch import settings as cfg
 from neuralsearch.config import CACHE_DIR
+from neuralsearch.models import pinned_revision, resolved_revision
+
+logger = logging.getLogger(__name__)
+
+#: Bumped when the cache's metadata layout changes.
+CACHE_FORMAT = 1
 
 BGE_QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
 
@@ -75,8 +85,16 @@ class Encoder:
         max_length: int | None = None,
         cache_dir: Path | None = None,
         show_progress: bool = True,
+        revision: str | None = None,
     ) -> None:
         self.spec = resolve_spec(model)
+        # A pinned commit by default (see neuralsearch.models); "main" follows
+        # the upstream branch.
+        self.revision = (
+            revision
+            or cfg.value("NEURALSEARCH_MODEL_REVISION")
+            or pinned_revision(self.spec.hf_name)
+        )
         self._device_arg = device
         self._batch_size = batch_size
         self._max_length = max_length or self.spec.max_length
@@ -112,7 +130,9 @@ class Encoder:
         if self._model is None:
             from sentence_transformers import SentenceTransformer
 
-            model = SentenceTransformer(self.spec.hf_name, device=self.device)
+            model = SentenceTransformer(
+                self.spec.hf_name, device=self.device, revision=self.revision
+            )
             model.max_seq_length = self._max_length
             if self.fp16:
                 model.half()
@@ -156,6 +176,28 @@ class Encoder:
         safe = dataset.replace("/", "_")
         return self._cache_dir / self.spec.short_name / f"{safe}.{kind}.npy"
 
+    def cache_fingerprint(self, texts: Sequence[str]) -> dict[str, Any]:
+        """Everything the cached vectors depend on: model, revision, inputs."""
+        digest = hashlib.sha256()
+        for text in texts:
+            digest.update(text.encode("utf-8"))
+            digest.update(b"\x00")
+        revision = resolved_revision(self.spec.hf_name, self.revision)
+        if revision.startswith("unresolved:"):
+            _ = self.model  # download it, so the commit it resolved to is known
+            revision = resolved_revision(self.spec.hf_name, self.revision)
+        return {
+            "format": CACHE_FORMAT,
+            "model": self.spec.hf_name,
+            "revision": revision,
+            "passage_prefix": self.spec.passage_prefix,
+            "normalize": self.spec.normalize,
+            "max_length": self._max_length,
+            "count": len(texts),
+            "dim": self.dim,
+            "corpus_sha256": digest.hexdigest(),
+        }
+
     def encode_corpus_cached(
         self,
         dataset: str,
@@ -166,21 +208,56 @@ class Encoder:
     ) -> np.ndarray:
         """Encode a corpus once and reuse the ``.npy`` file afterwards.
 
-        The cache key includes the model, the dataset name and the document
-        count; a corrupted or partial file is re-encoded instead of trusted.
+        A ``.json`` file next to the vectors records the model, its revision,
+        the input settings and a sha256 of every passage. The cache is used only
+        when all of them match, so an edited document, a different model commit
+        or a partial file is re-encoded instead of served stale.
         """
-        path = self.cache_path(dataset)
-        if path.exists() and not force:
-            cached = np.load(path, mmap_mode="r", allow_pickle=False)
-            if cached.ndim == 2 and (expected_count is None or cached.shape[0] == expected_count):
-                return np.asarray(cached, dtype=np.float32)
-
         materialised = list(texts)
-        digest = hashlib.sha256(f"{self.spec.hf_name}|{len(materialised)}".encode()).hexdigest()[
-            :12
-        ]
+        if expected_count is not None and len(materialised) != expected_count:
+            raise ValueError(f"expected {expected_count} passages, got {len(materialised)}")
+        path = self.cache_path(dataset)
+        meta_path = path.with_suffix(".json")
+        wanted = self.cache_fingerprint(materialised)
+        if path.exists() and not force:
+            reason = self._cache_mismatch(path, meta_path, wanted)
+            if reason is None:
+                cached = np.load(path, mmap_mode="r", allow_pickle=False)
+                return np.asarray(cached, dtype=np.float32)
+            logger.info("re-encoding %s: %s", dataset, reason)
+
         vectors = self.encode_passages(materialised, batch_size=batch_size)
         path.parent.mkdir(parents=True, exist_ok=True)
-        np.save(path, vectors)
-        (path.with_suffix(".sha")).write_text(digest, encoding="utf-8")
+        # Vectors first, then the metadata that vouches for them, each written
+        # whole: a crash in between leaves no metadata, so nothing stale is used.
+        meta_path.unlink(missing_ok=True)
+        tmp = path.with_name(path.name + ".tmp.npy")
+        np.save(tmp, vectors)
+        os.replace(tmp, path)
+        meta_tmp = meta_path.with_name(meta_path.name + ".tmp")
+        meta_tmp.write_text(json.dumps(wanted, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(meta_tmp, meta_path)
+        path.with_suffix(".sha").unlink(missing_ok=True)  # the old, weaker marker
         return vectors
+
+    @staticmethod
+    def _cache_mismatch(path: Path, meta_path: Path, wanted: dict[str, Any]) -> str | None:
+        """Why the cached vectors cannot be used, or ``None`` when they can."""
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return "no metadata next to the cached vectors (cache from an older version)"
+        except (OSError, json.JSONDecodeError) as exc:
+            return f"unreadable cache metadata ({exc})"
+        changed = sorted(k for k in wanted if meta.get(k) != wanted[k])
+        if changed:
+            return "changed since the cache was built: " + ", ".join(changed)
+        try:
+            cached = np.load(path, mmap_mode="r", allow_pickle=False)
+        except (OSError, ValueError) as exc:
+            return f"unreadable vectors ({exc})"
+        if cached.shape != (wanted["count"], wanted["dim"]):
+            return (
+                f"vector file has shape {cached.shape}, expected {(wanted['count'], wanted['dim'])}"
+            )
+        return None

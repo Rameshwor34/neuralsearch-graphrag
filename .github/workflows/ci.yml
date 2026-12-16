@@ -139,6 +139,15 @@ jobs:
           grep -q 'neuralsearch_search_duration_seconds_bucket{mode="bm25"' metrics.txt
           grep -q 'neuralsearch_http_request_duration_seconds_count{route="/search"}' metrics.txt
 
+      - name: Model revisions and embedding cache provenance
+        run: |
+          # The image downloads only the commits pinned in src/neuralsearch/models.py.
+          docker exec ns-corpus sh -c 'ls -d /models/hub/models--*/snapshots/*' | tee snapshots.txt
+          grep -q 'bge-small-en-v1.5/snapshots/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a' snapshots.txt
+          # The embedding cache records the model, its commit and a hash of the passages.
+          docker exec ns-corpus sh -c 'find /app/cache -name "*.json" -path "*embeddings*" -exec cat {} \;' | tee cache-meta.json
+          python3 -c "import json, re; m = json.load(open('cache-meta.json')); assert re.fullmatch('[0-9a-f]{40}', m['revision']) and m['count'] >= 3 and len(m['corpus_sha256']) == 64, m"
+
       - name: Container logs
         if: failure()
         run: |
