@@ -48,7 +48,8 @@ def main(argv: list[str] | None = None) -> int:
     rows = []
     for qid in query_ids:
         answer = answerer.answer(runner.dataset.queries[qid], mode=args.mode, k=args.k)
-        rows.append(score_answer(answer, runner.qrels[qid]))
+        gold = runner.dataset.answers.get(qid)
+        rows.append(score_answer(answer, runner.qrels[qid], gold))
 
     summary = summarise(rows)
     record = {

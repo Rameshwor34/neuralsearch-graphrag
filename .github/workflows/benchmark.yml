@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       datasets:
-        description: Comma-separated BEIR datasets
+        description: Comma-separated BEIR datasets (none skips the benchmark)
         default: fiqa
       modes:
         description: Comma-separated modes
@@ -76,7 +76,7 @@ jobs:
           cat data/beir/*/SOURCE.json 2>/dev/null || true
 
       - name: Run the benchmark
-        if: inputs.datasets != ''
+        if: inputs.datasets != 'none'
         run: |
           lscpu | grep -E "Model name|^CPU\(s\)" || true
           args=(--datasets "$DATASETS" --modes "$MODES")
@@ -94,7 +94,7 @@ jobs:
           python benchmarks/evaluate_routing.py $ROUTING 2>&1 | tee routing.log
 
       - name: Tables
-        if: inputs.datasets != ''
+        if: inputs.datasets != 'none'
         run: |
           python benchmarks/report.py
           # The tables also go to the log and the run's summary page, so the

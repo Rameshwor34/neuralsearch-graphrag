@@ -19,6 +19,7 @@ from neuralsearch.config import DEFAULT_SEED, RESULTS_DIR, set_seed
 from neuralsearch.data.beir import BEIRDataset, load_beir
 from neuralsearch.dense.encoder import Encoder
 from neuralsearch.dense.retriever import DenseRetriever
+from neuralsearch.eval.answers import answer_recall
 from neuralsearch.hybrid.retriever import HybridRetriever
 from neuralsearch.lexical.bm25 import BM25Config
 from neuralsearch.lexical.retriever import BM25Retriever
@@ -274,6 +275,8 @@ class BenchmarkRunner:
             progress=progress,
         )
         record = outcome.record(self.qrels, seed=self.seed, notes=notes)
+        if self.dataset.answers:
+            self._add_answer_recall(record, outcome.run)
         record["documents"] = len(self.doc_ids)
         record["query_count"] = len(self.query_ids)
         record["encoder"] = self.model
@@ -283,9 +286,29 @@ class BenchmarkRunner:
         metrics = record["metrics"]
         print(
             f"  [{record['config']:<32}] nDCG@10={metrics.get('nDCG@10', 0):.4f} "
+            f"R@2={metrics.get('Recall@2', 0):.4f} R@5={metrics.get('Recall@5', 0):.4f} "
             f"R@100={metrics.get('Recall@100', 0):.4f} p95={record['latency']['p95_ms']:.1f}ms"
         )
         return record
+
+    def _add_answer_recall(
+        self, record: dict[str, Any], run: dict[str, dict[str, float]], ks: Sequence[int] = (5, 10)
+    ) -> None:
+        """Share of questions whose reference answer occurs in the top-k passages."""
+        answers = self.dataset.answers
+        qids = sorted(qid for qid in run if qid in answers)
+        if not qids:
+            return
+        per_query: dict[str, list[float]] = {f"AnswerRecall@{k}": [] for k in ks}
+        for qid in qids:
+            ranked = sorted(run[qid].items(), key=lambda item: -item[1])
+            texts = [self.text_by_id.get(doc_id, "") for doc_id, _ in ranked[: max(ks)]]
+            for k in ks:
+                per_query[f"AnswerRecall@{k}"].append(answer_recall(answers[qid], texts, k))
+        for name, values in per_query.items():
+            record["metrics"][name] = round(sum(values) / len(values), 6)
+        record["answer_recall_qids"] = qids
+        record["answer_recall_per_query"] = per_query
 
     # ---------------------------------------------------------------- sweeps
     def hnsw_sweep(
