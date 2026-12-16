@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-421%20passed%20%C2%B7%205%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-463%20passed%20%C2%B7%205%20skipped-brightgreen)](#tests-and-ci)
 [![License: BSL 1.1](https://img.shields.io/badge/license-BSL%201.1-orange)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -931,7 +931,7 @@ python scripts/dev.py check --coverage    # lint, format, mypy, suite and covera
 | `docker` | builds the image, then end-to-end checks against a running container: customer corpus, run-time documents, observability, filters and highlights, Nepali and Chinese keyword search, a **load test** ([`load_test.py`](benchmarks/load_test.py): 400 BM25 searches at 16 at a time and 200 hybrid searches at 8, no failures allowed, p95 under 1 s and 3 s) and pinned model revisions |
 
 No model, GPU or dataset download is needed outside the Docker job. In the
-`test` job the suite collects 426 tests: **421 pass and 5 skip**. The skips guard
+`test` job the suite collects 468 tests: **463 pass and 5 skip**. The skips guard
 optional parts that job does not install:
 
 | Skipped | Count | Missing |
