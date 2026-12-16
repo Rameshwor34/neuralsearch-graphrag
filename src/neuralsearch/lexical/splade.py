@@ -17,7 +17,10 @@ transformers are imported only when the encoder loads its weights.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
+import os
 import re
 import time
 from collections.abc import Iterable, Sequence
@@ -28,6 +31,12 @@ import numpy as np
 from scipy import sparse
 
 from neuralsearch.config import CACHE_DIR
+from neuralsearch.models import pinned_revision, resolved_revision
+
+logger = logging.getLogger(__name__)
+
+#: Bumped when the cache's metadata layout changes.
+CACHE_FORMAT = 1
 
 DEFAULT_SPLADE_MODEL = "naver/splade-cocondenser-ensembledistil"
 DEFAULT_SPLADE_MAX_LENGTH = 256
@@ -74,8 +83,10 @@ class SpladeEncoder:
         cache_dir: Path | None = None,
         show_progress: bool = True,
         threads: int | None = None,
+        revision: str | None = None,
     ) -> None:
         self.hf_name = model
+        self.revision = revision or pinned_revision(model)
         self._device_arg = device
         self.batch_size = batch_size
         self.max_length = max_length
@@ -114,8 +125,8 @@ class SpladeEncoder:
             import torch
 
             torch.set_num_threads(max(1, int(self._threads)))
-        self._tokenizer = AutoTokenizer.from_pretrained(self.hf_name)
-        model = AutoModelForMaskedLM.from_pretrained(self.hf_name)
+        self._tokenizer = AutoTokenizer.from_pretrained(self.hf_name, revision=self.revision)
+        model = AutoModelForMaskedLM.from_pretrained(self.hf_name, revision=self.revision)
         model.to(self.device)
         model.eval()
         self._model = model
@@ -184,6 +195,21 @@ class SpladeEncoder:
     def cache_meta_path(self, dataset: str) -> Path:
         return self.cache_path(dataset).with_suffix(".json")
 
+    def cache_fingerprint(self, texts: Sequence[str]) -> dict[str, Any]:
+        """What the cached matrix depends on: model, revision, length, inputs."""
+        digest = hashlib.sha256()
+        for text in texts:
+            digest.update(text.encode("utf-8"))
+            digest.update(b"\x00")
+        return {
+            "format": CACHE_FORMAT,
+            "model": self.hf_name,
+            "revision": resolved_revision(self.hf_name, self.revision),
+            "max_length": self.max_length,
+            "documents": len(texts),
+            "corpus_sha256": digest.hexdigest(),
+        }
+
     def encode_corpus_cached(
         self,
         dataset: str,
@@ -191,41 +217,68 @@ class SpladeEncoder:
         expected_count: int | None = None,
         force: bool = False,
     ) -> sparse.csr_matrix:
-        """Encode a corpus once and reuse the ``.npz`` sparse matrix afterwards."""
-        path = self.cache_path(dataset)
-        if path.exists() and not force:
-            try:
-                cached = sparse.load_npz(path)
-            except (OSError, ValueError):
-                cached = None
-            if cached is not None and (
-                expected_count is None or cached.shape[0] == expected_count
-            ):
-                meta_path = self.cache_meta_path(dataset)
-                if meta_path.exists():
-                    try:
-                        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-                        self.last_build_time_s = float(meta.get("build_time_s", 0.0))
-                    except (OSError, ValueError):
-                        self.last_build_time_s = 0.0
-                return cached.tocsr()
+        """Encode a corpus once and reuse the ``.npz`` sparse matrix afterwards.
+
+        The ``.json`` next to it records the model, revision, max length and a
+        sha256 over the passages; the matrix is reused only when all match.
+        """
         materialised = list(texts)
+        if expected_count is not None and len(materialised) != expected_count:
+            raise ValueError(f"expected {expected_count} passages, got {len(materialised)}")
+        path = self.cache_path(dataset)
+        meta_path = self.cache_meta_path(dataset)
+        if path.exists() and not force:
+            # Load the model first only when the cache could still match.
+            wanted = self.cache_fingerprint(materialised)
+            if wanted["revision"].startswith("unresolved:"):
+                self._load()
+                wanted = self.cache_fingerprint(materialised)
+            cached, meta, reason = self._read_cache(path, meta_path, wanted)
+            if cached is not None:
+                self.last_build_time_s = float(meta.get("build_time_s", 0.0))
+                return cached
+            logger.info("re-encoding SPLADE %s: %s", dataset, reason)
+
         started = time.perf_counter()
         matrix = self.encode_texts(
             materialised, progress=self._show_progress and len(materialised) > 256
         )
-        path.parent.mkdir(parents=True, exist_ok=True)
-        sparse.save_npz(path, matrix)
         self.last_build_time_s = time.perf_counter() - started
         meta = {
-            "model": self.hf_name,
-            "max_length": self.max_length,
-            "documents": int(matrix.shape[0]),
+            **self.cache_fingerprint(materialised),
             "nonzeros": int(matrix.nnz),
             "build_time_s": round(self.last_build_time_s, 3),
         }
-        self.cache_meta_path(dataset).write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        meta_path.unlink(missing_ok=True)
+        tmp = path.with_name(path.name + ".tmp.npz")
+        sparse.save_npz(tmp, matrix)
+        os.replace(tmp, path)
+        meta_tmp = meta_path.with_name(meta_path.name + ".tmp")
+        meta_tmp.write_text(json.dumps(meta, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(meta_tmp, meta_path)
         return matrix
+
+    @staticmethod
+    def _read_cache(
+        path: Path, meta_path: Path, wanted: dict[str, Any]
+    ) -> tuple[sparse.csr_matrix | None, dict[str, Any], str]:
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None, {}, "no metadata next to the cached matrix (older cache)"
+        except (OSError, ValueError) as exc:
+            return None, {}, f"unreadable cache metadata ({exc})"
+        changed = sorted(k for k in wanted if meta.get(k) != wanted[k])
+        if changed:
+            return None, meta, "changed since the cache was built: " + ", ".join(changed)
+        try:
+            cached = sparse.load_npz(path)
+        except (OSError, ValueError) as exc:
+            return None, meta, f"unreadable matrix ({exc})"
+        if cached.shape[0] != wanted["documents"]:
+            return None, meta, f"matrix has {cached.shape[0]} rows, expected {wanted['documents']}"
+        return cached.tocsr(), meta, ""
 
 
 class SpladeRetriever:

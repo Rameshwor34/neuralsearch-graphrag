@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-272%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-281%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -709,6 +709,7 @@ the service runs the same check before it loads anything, and warns about
 | `NEURALSEARCH_CHUNK_WORDS` / `NEURALSEARCH_CHUNK_OVERLAP` | `300` / `50` | passage size and overlap for long documents |
 | `NEURALSEARCH_DATASET` | `scifact` | BEIR dataset to load when no corpus is set |
 | `NEURALSEARCH_MODEL` | `bge-small-en-v1.5` | dense encoder |
+| `NEURALSEARCH_MODEL_REVISION` | pinned commit | Hugging Face commit, tag or branch for that encoder; the embedding cache is rebuilt when it changes |
 | `NEURALSEARCH_DEVICE` | `auto` | `cpu`, `cuda` or `auto` |
 | `NEURALSEARCH_DENSE_INDEX` | `auto` | `auto` searches exactly below 50k passages and uses the C++ HNSW above; or force `flat`, `own-hnsw`, `hnswlib`, `faiss-flat`, `faiss-hnsw` |
 | `NEURALSEARCH_HNSW_M` / `NEURALSEARCH_HNSW_EF_CONSTRUCTION` / `NEURALSEARCH_HNSW_EF` | `32` / `200` / `80` | HNSW graph degree, build effort and search effort (`ef=80` gave recall 1.0 on SciFact) |
@@ -746,7 +747,7 @@ dependencies (`.[api,ingest]` plus numpy, scipy, networkx and the test tools), s
 no model, GPU or network download is needed. It also checks that the wheel ships
 the demo UI, and a second job builds the Docker image and smoke-tests it.
 
-With that install the suite collects 283 tests: **272 pass and 11 skip**. The
+With that install the suite collects 292 tests: **281 pass and 11 skip**. The
 skips guard optional parts that CI does not install:
 
 | Skipped | Count | Missing |

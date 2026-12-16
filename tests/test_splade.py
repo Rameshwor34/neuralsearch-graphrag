@@ -100,6 +100,9 @@ def test_splade_cache_path_keys_model_dataset_and_max_length():
     assert first.cache_path("scifact").parent.name == "model-a"
 
 
+COMMIT = "a" * 40  # a full commit resolves without downloading the model
+
+
 def test_splade_corpus_cache_reuses_matrix_and_build_time(tmp_path, monkeypatch):
     matrix = _matrix([{1: 1.0}], vocab_size=4)
     calls: list[int] = []
@@ -109,14 +112,14 @@ def test_splade_corpus_cache_reuses_matrix_and_build_time(tmp_path, monkeypatch)
         time.sleep(0.01)
         return matrix
 
-    first_encoder = SpladeEncoder(cache_dir=tmp_path, show_progress=False)
+    first_encoder = SpladeEncoder(cache_dir=tmp_path, show_progress=False, revision=COMMIT)
     monkeypatch.setattr(first_encoder, "encode_texts", fake_encode)
     first = first_encoder.encode_corpus_cached("ds", ["a"], expected_count=1)
     recorded = first_encoder.last_build_time_s
     assert recorded > 0.0
     assert len(calls) == 1
 
-    second_encoder = SpladeEncoder(cache_dir=tmp_path, show_progress=False)
+    second_encoder = SpladeEncoder(cache_dir=tmp_path, show_progress=False, revision=COMMIT)
     monkeypatch.setattr(
         second_encoder,
         "encode_texts",

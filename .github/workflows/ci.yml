@@ -139,6 +139,25 @@ jobs:
           grep -q 'neuralsearch_search_duration_seconds_bucket{mode="bm25"' metrics.txt
           grep -q 'neuralsearch_http_request_duration_seconds_count{route="/search"}' metrics.txt
 
+      - name: Model revisions and embedding cache provenance
+        run: |
+          # Which commit of each model the image downloaded; pin these in
+          # src/neuralsearch/models.py.
+          docker exec ns-corpus sh -c 'for f in /models/hub/models--*/refs/main; do [ -f "$f" ] && echo "$f $(cat "$f")"; done; ls /models/hub'
+          # The embedding cache records the model, its commit and a hash of the passages.
+          docker exec ns-corpus sh -c 'find /app/cache -name "*.json" -path "*embeddings*" -exec cat {} \;' | tee cache-meta.json
+          python3 -c "import json, re; m = json.load(open('cache-meta.json')); assert re.fullmatch('[0-9a-f]{40}', m['revision']) and m['count'] >= 3 and len(m['corpus_sha256']) == 64, m"
+
+      - name: BEIR archive checksums (temporary, to pin KNOWN_SHA256)
+        run: |
+          for name in scifact fiqa nfcorpus arguana; do
+            curl -fsSL --retry 5 --retry-all-errors -o "$name.zip" \
+              "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/$name.zip" \
+              && echo "BEIR $name $(sha256sum "$name.zip" | cut -d' ' -f1)" \
+              || echo "BEIR $name download failed"
+            rm -f "$name.zip"
+          done
+
       - name: Container logs
         if: failure()
         run: |

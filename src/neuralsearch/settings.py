@@ -14,6 +14,7 @@ secrets hidden and exits 1 when anything is wrong.
 
 from __future__ import annotations
 
+import difflib
 import os
 import sys
 from collections.abc import Mapping, Sequence
@@ -82,6 +83,13 @@ SETTINGS: tuple[Setting, ...] = (
     ),
     # --- models and indexes
     _s("MODEL", "bge-small-en-v1.5", "str", "dense encoder", "models"),
+    _s(
+        "MODEL_REVISION",
+        "",
+        "str",
+        "Hugging Face commit, tag or branch for the dense encoder (empty: the pinned commit)",
+        "models",
+    ),
     _s(
         "DEVICE",
         "auto",
@@ -370,9 +378,8 @@ def unknown(environ: Mapping[str, str] | None = None) -> list[str]:
     notes = []
     for name in sorted(env):
         if name.startswith("NEURALSEARCH_") and name not in BY_NAME:
-            stem = name.split("_", 1)[1][:4]
-            close = sorted(k for k in BY_NAME if k.split("_", 1)[1][:4] == stem)
-            hint = f" (did you mean {', '.join(close)}?)" if close else ""
+            close = difflib.get_close_matches(name, list(BY_NAME), n=1, cutoff=0.8)
+            hint = f" (did you mean {close[0]}?)" if close else ""
             notes.append(f"{name} is not a setting this version reads{hint}")
     return notes
 

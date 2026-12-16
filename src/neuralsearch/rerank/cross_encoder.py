@@ -12,6 +12,8 @@ from typing import Any
 
 import numpy as np
 
+from neuralsearch.models import pinned_revision
+
 DEFAULT_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
 
@@ -25,8 +27,10 @@ class CrossEncoderReranker:
         batch_size: int = 32,
         max_length: int = 512,
         fp16: bool | None = None,
+        revision: str | None = None,
     ) -> None:
         self.model_name = model
+        self.revision = revision or pinned_revision(model)
         self.batch_size = batch_size
         self.max_length = max_length
         self._device_arg = device
@@ -63,6 +67,7 @@ class CrossEncoderReranker:
                 self.model_name,
                 device=self.device,
                 max_length=self.max_length,
+                revision=self.revision,
             )
         return self._model
 

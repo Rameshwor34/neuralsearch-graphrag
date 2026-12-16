@@ -14,8 +14,16 @@
 #   TORCH_INDEX_URL=...  where torch comes from; the default CPU index keeps
 #                        the multi-gigabyte CUDA wheels out of the image
 #   EXTRAS=...           optional extras (default api,dense,rerank,graph,ingest)
+#   TORCH_VERSION=...    the torch release to install (pinned)
+#   PIN_DEPS=1           install the exact versions in docker/constraints.txt
+#                        (set 0 to resolve the newest allowed versions)
+#   PYTHON_IMAGE / PYTHON_SLIM_IMAGE
+#                        base images, pinned by digest so a rebuild of the same
+#                        commit starts from the same OS and Python; bump both
+#                        together (see docs/DEPLOY.md, "Reproducible builds")
 
-ARG PYTHON_VERSION=3.12
+ARG PYTHON_IMAGE=python:3.12@sha256:b6c8b3cdda79aab46623f5a2c4a2262cc0f01d430dd5aab7f704c6f39d4bb1ba
+ARG PYTHON_SLIM_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 # --------------------------------------------------------------------------
 # Builder
@@ -23,7 +31,7 @@ ARG PYTHON_VERSION=3.12
 # The full (non-slim) image already ships gcc, g++ and make, and CMake comes
 # from PyPI, so the builder needs no apt step. Same Debian release and Python
 # path as the slim runtime image, so the virtualenv copies across unchanged.
-FROM python:${PYTHON_VERSION} AS builder
+FROM ${PYTHON_IMAGE} AS builder
 
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
@@ -37,16 +45,23 @@ ENV PATH=/opt/venv/bin:$PATH
 ARG EXTRAS=api,dense,rerank,graph,ingest
 
 # CPU-only torch first, so sentence-transformers does not pull the CUDA build.
-# Skipped when no selected extra needs torch.
+# Skipped when no selected extra needs torch. Its own dependencies come from
+# the torch index here and are brought to the pinned versions by the install
+# below, so the constraints file is not applied to this one step.
 ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
+ARG TORCH_VERSION=2.15.0
 RUN pip install -U pip setuptools wheel \
     && case ",${EXTRAS}," in \
          *,dense,*|*,rerank,*|*,splade,*) \
-           pip install --index-url "${TORCH_INDEX_URL}" "torch>=2.4" ;; \
+           pip install --index-url "${TORCH_INDEX_URL}" "torch==${TORCH_VERSION}" ;; \
          *) echo "no torch-based extra selected; skipping torch" ;; \
        esac
 
 WORKDIR /build
+COPY docker/constraints.txt /build/constraints.txt
+ARG PIN_DEPS=1
+# Every pip install from here on keeps to the pinned versions (PIN_DEPS=0 lifts it).
+ENV PIP_CONSTRAINT=/build/constraints.txt
 COPY pyproject.toml README.md ./
 COPY src ./src
 COPY cpp ./cpp
@@ -54,7 +69,8 @@ COPY scripts/build_cpp.py ./scripts/build_cpp.py
 
 # Compile the C++ core into src/neuralsearch so the install below packages it.
 ARG REQUIRE_CPP=1
-RUN pip install numpy pybind11 cmake \
+RUN if [ "${PIN_DEPS}" = "0" ]; then : > /build/constraints.txt; fi \
+    && pip install numpy pybind11 cmake \
     && if PYTHONPATH=/build/src python scripts/build_cpp.py; then \
          echo "C++ HNSW core built"; \
        elif [ "${REQUIRE_CPP}" = "1" ]; then \
@@ -87,7 +103,7 @@ PY
 # --------------------------------------------------------------------------
 # Runtime
 # --------------------------------------------------------------------------
-FROM python:${PYTHON_VERSION}-slim AS runtime
+FROM ${PYTHON_SLIM_IMAGE} AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

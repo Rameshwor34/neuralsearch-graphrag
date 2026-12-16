@@ -151,6 +151,7 @@ Optional environment variables:
 | `NEURALSEARCH_CHUNK_WORDS` / `NEURALSEARCH_CHUNK_OVERLAP` | passage size and overlap, `300` / `50` words |
 | `NEURALSEARCH_DATASET` | BEIR benchmark to load when no corpus is set (`scifact` by default) |
 | `NEURALSEARCH_MODEL` | encoder name (`bge-small-en-v1.5`) |
+| `NEURALSEARCH_MODEL_REVISION` | Hugging Face commit or tag for that encoder (default: the commit pinned in `neuralsearch/models.py`) |
 | `NEURALSEARCH_DEVICE` | `auto`, `cpu` or `cuda` |
 | `NEURALSEARCH_DENSE_INDEX` | `auto` (exact below 50k passages, C++ HNSW above), or a fixed index such as `own-hnsw` |
 | `NEURALSEARCH_HNSW_EF` | HNSW search effort (80); raise it for recall, lower it for speed |
@@ -164,6 +165,27 @@ Optional environment variables:
 | `NEURALSEARCH_LOG_FORMAT` / `NEURALSEARCH_LOG_LEVEL` | `json` or `text` (the image uses `json`), and `INFO` or `DEBUG` |
 | `NEURALSEARCH_LAZY_START` | `1` builds on the first request instead of at start-up |
 | `NEURALSEARCH_METRICS_PUBLIC` | `1` keeps `/metrics` open for a scraper when keys are on |
+
+### Reproducible builds
+
+Two builds of the same commit produce the same image:
+
+- **Libraries**: [`docker/constraints.txt`](../docker/constraints.txt) pins every
+  Python package the image installs, and `TORCH_VERSION` pins torch. Pass
+  `--build-arg PIN_DEPS=0` to resolve the newest allowed versions instead; the
+  file's header says how to refresh it.
+- **Base images**: `PYTHON_IMAGE` and `PYTHON_SLIM_IMAGE` name Python 3.12 by
+  digest. To take an OS or Python patch, update both digests in one commit.
+- **Models**: [`neuralsearch/models.py`](../src/neuralsearch/models.py) pins
+  the Hugging Face commit of each model, and `NEURALSEARCH_MODEL_REVISION`
+  overrides the encoder's. A model name alone would follow upstream `main`.
+- **Embedding cache**: each cached vector file has a `.json` beside it with the
+  model, its commit, the encoding settings and a sha256 of every passage. The
+  vectors are reused only when all of these match, so an edited document or a
+  new model commit is re-encoded instead of served stale. Writes go to a
+  temporary file first, so a crash mid-write cannot leave a half file in use.
+- **Benchmark data**: BEIR archives are checked against the sha256 in
+  `KNOWN_SHA256` and deleted when they do not match.
 
 ## 2. Render
 
