@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from neuralsearch.cache import TTLCache
 from neuralsearch.dense.backends import VectorIndex, make_index
 from neuralsearch.dense.encoder import Encoder
 
@@ -34,7 +35,8 @@ class DenseRetriever:
         self.index.build(vectors)
         self._index_kind = index_kind
         self._index_kwargs = index_kwargs
-        self._cache: dict[str, np.ndarray] = {}
+        # Recent query vectors (a query always encodes the same way).
+        self._cache: TTLCache[np.ndarray] = TTLCache(maxsize=4096)
         # Positions of removed documents. They stay in the index until
         # ``compact`` rebuilds it; searches skip them.
         self.dead: set[int] = set()
@@ -100,8 +102,7 @@ class DenseRetriever:
         cached = self._cache.get(query)
         if cached is None:
             cached = self.encoder.encode_query(query)
-            if len(self._cache) < 4096:
-                self._cache[query] = cached
+            self._cache.put(query, cached)
         return cached
 
     def search(self, query: str, k: int = 100) -> list[tuple[str, float]]:

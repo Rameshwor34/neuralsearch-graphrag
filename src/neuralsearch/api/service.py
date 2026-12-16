@@ -19,6 +19,7 @@ from neuralsearch import settings as cfg
 from neuralsearch.api.observability import Histogram
 from neuralsearch.api.results import check_filters, highlight, matches, parent_id
 from neuralsearch.api.store import DocumentError, LiveIndex, NewDocument, VisibleRetriever
+from neuralsearch.cache import TTLCache
 from neuralsearch.rag.answer import Answer, Answerer, OllamaClient
 from neuralsearch.retrieval import Retriever
 
@@ -45,11 +46,18 @@ class SearchService:
         live: LiveIndex | None = None,
         disabled_modes: Mapping[str, str] | None = None,
         passage_info: Mapping[str, Mapping[str, Any]] | None = None,
+        result_cache: TTLCache[list[tuple[str, float]]] | None = None,
     ) -> None:
         self.corpus_name = corpus_name
         # Title, source file and any other fields per passage of the corpus the
         # service started with; documents added later carry their own.
         self._passage_info = passage_info or {}
+        # Ranked hits per (mode, query, depth). Cleared on every document
+        # change; filters, pages and highlights are applied after the cache.
+        self.result_cache: TTLCache[list[tuple[str, float]]] = result_cache or TTLCache(
+            maxsize=cfg.value("NEURALSEARCH_RESULT_CACHE_SIZE"),
+            ttl_s=cfg.value("NEURALSEARCH_RESULT_CACHE_TTL_S"),
+        )
         # Modes that failed to load, with the reason: shown in /health and as
         # neuralsearch_mode_up 0, so a degraded service is visible, not silent.
         self.disabled_modes = dict(disabled_modes or {})
@@ -146,8 +154,11 @@ class SearchService:
         # One more than the page, so we know whether another page exists.
         depth = min(MAX_WINDOW, max(4 * (offset + k), 200)) if filters else offset + k + 1
         start = time.perf_counter()
+        key = (mode, query, depth)
+        generation = self.result_cache.generation
+        cached = self.result_cache.get(key)
         try:
-            hits = retriever.search(query, k=depth)
+            hits = cached if cached is not None else retriever.search(query, k=depth)
         except Exception as exc:
             with self._lock:
                 self._errors[mode] += 1
@@ -158,6 +169,9 @@ class SearchService:
                 extra={"fields": {"mode": mode, "k": k, "error_type": type(exc).__name__}},
             )
             raise
+        if cached is None:
+            # Refused if documents changed while this search ran.
+            self.result_cache.put(key, list(hits), generation=generation)
         elapsed_ms = (time.perf_counter() - start) * 1000.0
         with self._lock:
             self._counts["requests"] += 1
@@ -196,6 +210,7 @@ class SearchService:
             "offset": offset,
             "next_offset": offset + k if more else None,
             "latency_ms": round(elapsed_ms, 3),
+            "cached": cached is not None,
             "results": results,
         }
         if filters:
@@ -299,6 +314,7 @@ class SearchService:
         return self.live
 
     def _changed(self) -> None:
+        self.result_cache.clear()
         with self._lock:
             self._communities = None
             self._counts["document_changes"] += 1
@@ -375,6 +391,15 @@ class SearchService:
             "neuralsearch_answer_duration_seconds", "Answer latency per mode.", "mode"
         )
         lines += [
+            "# HELP neuralsearch_result_cache_hits_total Searches answered from the result cache.",
+            "# TYPE neuralsearch_result_cache_hits_total counter",
+            f"neuralsearch_result_cache_hits_total {self.result_cache.hits}",
+            "# HELP neuralsearch_result_cache_misses_total Searches the cache could not answer.",
+            "# TYPE neuralsearch_result_cache_misses_total counter",
+            f"neuralsearch_result_cache_misses_total {self.result_cache.misses}",
+            "# HELP neuralsearch_result_cache_entries Searches held in the result cache.",
+            "# TYPE neuralsearch_result_cache_entries gauge",
+            f"neuralsearch_result_cache_entries {len(self.result_cache)}",
             "# HELP neuralsearch_documents Passages in the collection.",
             "# TYPE neuralsearch_documents gauge",
             f"neuralsearch_documents {snapshot['documents']}",

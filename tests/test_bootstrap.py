@@ -74,9 +74,11 @@ class FakeRunner:
         vectors = self.encoder().encode_passages([TEXTS[i] for i in self.doc_ids])
         return DenseRetriever(self.encoder(), self.doc_ids, vectors, kind, **kwargs)
 
-    def hybrid(self, parts=None) -> HybridRetriever:
+    def hybrid(self, parts=None, parallel=False) -> HybridRetriever:
         # Like the real runner: without parts it builds its own flat dense index.
-        return HybridRetriever(list(parts) if parts else [self.bm25(), self.dense("flat")])
+        return HybridRetriever(
+            list(parts) if parts else [self.bm25(), self.dense("flat")], parallel=parallel
+        )
 
     def rerank(self, base, depth=50):
         self._maybe_fail("rerank")

@@ -91,6 +91,15 @@ than `NEURALSEARCH_REQUEST_TIMEOUT_S` (default 30) for a slot gets 503 with
 `Retry-After`, and one that runs longer gets 504. The limits and the rate limit
 are per uvicorn worker, so with `--workers 4` the totals are four times higher.
 
+Inside a worker, concurrent requests share query-encoder batches (up to
+`NEURALSEARCH_QUERY_BATCH`, 32), the two halves of a hybrid search run side by
+side, and repeated searches come from a result cache
+(`NEURALSEARCH_RESULT_CACHE_SIZE` entries for `NEURALSEARCH_RESULT_CACHE_TTL_S`
+seconds). The cache is per worker and is cleared by any document change in that
+worker; with several workers and the documents API, run one worker per
+container so every change reaches the only cache. `/metrics` reports
+`neuralsearch_result_cache_hits_total` and `_misses_total`.
+
 ### Logs and metrics
 
 The image logs one JSON object per line to stderr (`NEURALSEARCH_LOG_FORMAT=json`):
