@@ -124,6 +124,7 @@ def build_service(
         device=device,
         tokenizer=cfg.value("NEURALSEARCH_TOKENIZER"),
         rerank_model=cfg.value("NEURALSEARCH_RERANK_MODEL"),
+        rerank_int8=cfg.value("NEURALSEARCH_RERANK_INT8"),
     )
     retrievers: dict[str, Any] = {}
     disabled: dict[str, str] = {}

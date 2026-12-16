@@ -139,5 +139,5 @@ Each item maps to the limitation list from the A*/Q1 review.
 | 8 | Graph rarely pays off | Answered: it pays in Recall@100 (2Wiki 82.1 → 98.0 with title links), not at the top ten |
 | 9 | No answer metrics | EM/F1 measured with a free extractive reader on 3 × 1,000 questions; the graph ties with hybrid; a generative reader needs a GPU or API |
 | 10 | Fixed RRF fusion | Fixed: tuned min-max fusion beats dense and equal RRF on six sets; the service now uses it (dense weight 0.7) |
-| 11 | Slow reranking | int8, length-sorted batches, cascade; speed study |
+| 11 | Slow reranking | Measured: int8 cuts `bge-reranker-base` from 27.5 s to 11.2 s per query on SciFact with no loss; a MiniLM-then-bge cascade reaches 8.9 s; 256-token inputs lose 5 points. Int8 is now a service setting. Still seconds per query on CPU |
 | 12 | CPU only | Still CPU only; GPU runs need paid compute |

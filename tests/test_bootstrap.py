@@ -157,3 +157,8 @@ def test_rerank_model_setting_reaches_the_runner(runner, monkeypatch):
     monkeypatch.setenv("NEURALSEARCH_RERANK_MODEL", "BAAI/bge-reranker-base")
     bootstrap.build_service(dataset="fake", include_graph=False, include_rerank=False)
     assert built[-1].options["rerank_model"] == "BAAI/bge-reranker-base"
+    assert built[-1].options["rerank_int8"] is False
+
+    monkeypatch.setenv("NEURALSEARCH_RERANK_INT8", "on")
+    bootstrap.build_service(dataset="fake", include_graph=False, include_rerank=False)
+    assert built[-1].options["rerank_int8"] is True

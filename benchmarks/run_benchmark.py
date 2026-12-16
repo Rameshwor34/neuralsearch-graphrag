@@ -35,6 +35,7 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
         graph_extractor=args.graph_extractor,
         graph_model=args.graph_model,
         rerank_model=args.rerank_model,
+        rerank_int8=args.rerank_int8,
     )
     print(
         f"  {len(runner.doc_ids)} docs, {len(runner.query_ids)} queries, "
@@ -187,6 +188,11 @@ def main(argv: list[str] | None = None) -> int:
         "--rerank-model",
         default=None,
         help="cross-encoder to rerank with (default cross-encoder/ms-marco-MiniLM-L-6-v2)",
+    )
+    parser.add_argument(
+        "--rerank-int8",
+        action="store_true",
+        help="int8 linear layers in the reranker (CPU only)",
     )
     args = parser.parse_args(argv)
 

@@ -514,6 +514,24 @@ HotpotQA and 2Wiki with every encoder, and on all five sets with `bge-base`, whi
 service now uses [weighted fusion](#fusion-weights). Choose an encoder with
 `--model` in the benchmarks or `NEURALSEARCH_MODEL` in the service.
 
+### Reranking cost on CPU
+
+Same 50 hybrid candidates per query, first 100 SciFact test queries, one 4-core runner, no GPU.
+Latency is the reranking step alone ([run notes](results/scifact/RUN_2026-12-16.md#reranking-cost-on-cpu)).
+
+| Reranker | nDCG@10 | mean per query |
+|---|---:|---:|
+| MiniLM-L6 (default) | 0.7232 | 4.3 s |
+| `bge-reranker-base`, fp32 | 0.7469 | 27.5 s |
+| `bge-reranker-base`, int8 | **0.7590** | 11.2 s |
+| `bge-reranker-base`, int8, 256 tokens | 0.6975 | 4.9 s |
+| MiniLM over 50, then int8 `bge-reranker-base` over 20 | 0.7481 | 8.9 s |
+
+Int8 makes the strong reranker about 2.45 times faster with no measured loss; turn it on with
+`NEURALSEARCH_RERANK_INT8=on` (service) or `--rerank-int8` (benchmarks). Shorter inputs cost
+5 points on SciFact's long abstracts. Even with int8, cross-encoder reranking on four CPU cores
+takes seconds per query, so it stays off by default and is meant for batch work or a GPU.
+
 ### Answers on the multi-hop sets
 
 A free extractive reader ([`deepset/roberta-base-squad2`](https://huggingface.co/deepset/roberta-base-squad2),
@@ -898,6 +916,7 @@ the service runs the same check before it loads anything, and warns about
 | `NEURALSEARCH_MODEL` | `bge-small-en-v1.5` | dense encoder; `multilingual-e5-small` for documents that are not in English |
 | `NEURALSEARCH_MODEL_REVISION` | pinned commit | Hugging Face commit, tag or branch for that encoder; the embedding cache is rebuilt when it changes |
 | `NEURALSEARCH_RERANK_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` | cross-encoder for `rerank` mode; `BAAI/bge-reranker-base` ranks SciFact better but takes about 20 s per query on 4 CPU cores, so use it with a GPU |
+| `NEURALSEARCH_RERANK_INT8` | `off` | `on` swaps the reranker's linear layers for int8 on CPU; with `bge-reranker-base` it cut SciFact reranking from 27.5 s to 11.2 s per query with no loss in nDCG@10 (see [Reranking cost on CPU](#reranking-cost-on-cpu)) |
 | `NEURALSEARCH_DEVICE` | `auto` | `cpu`, `cuda` or `auto` |
 | `NEURALSEARCH_TOKENIZER` | `unicode` | words for BM25 and highlights: `unicode` reads every script (accents and case folded, Chinese and Japanese in character pairs); `ascii` keeps only `a-z` and `0-9` |
 | `NEURALSEARCH_DENSE_INDEX` | `auto` | `auto` searches exactly below 50k passages and uses the C++ HNSW above; or force `flat`, `own-hnsw`, `hnswlib`, `faiss-flat`, `faiss-hnsw` |
@@ -1023,6 +1042,7 @@ kept:
 | ✅ | HippoRAG 2 multi-hop sets | 3 × 1,000 questions with full corpora; BM25 within 3.6 points of the published numbers |
 | ✅ | Title links in the graph | 2Wiki Recall@100 82.1 → 98.0 with no model; top-5 unchanged |
 | ✅ | Answer EM / F1 on multi-hop | free extractive reader; hybrid beats BM25 on two of three sets, the graph ties (see [Answers on the multi-hop sets](#answers-on-the-multi-hop-sets)) |
+| ✅ | Int8 reranker | `bge-reranker-base` 27.5 s → 11.2 s per query on CPU, nDCG@10 kept (see [Reranking cost on CPU](#reranking-cost-on-cpu)) |
 | ✅ | More encoders | `bge-base`, `bge-large`, `e5-base`, `e5-large` measured on up to five sets (see [Encoders](#encoders)) |
 | ✅ | Weighted fusion | cross-validated dense weight 0.6–0.8 on six sets; FiQA 0.3504 → 0.4139 (dense 0.4035); now the served default (see [Fusion weights](#fusion-weights)) |
 | ✅ | Significance tests | paired bootstrap and randomisation tests, Holm-corrected, in every report table |
