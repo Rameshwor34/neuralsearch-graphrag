@@ -1,3 +1,5 @@
+"""Build the standalone ``hnsw_profile`` binary used by profile_hnsw_build.py."""
+
 from __future__ import annotations
 
 import shutil
@@ -11,7 +13,10 @@ BUILD = ROOT / "cpp" / "hnsw" / "build"
 
 
 def main() -> int:
-    cmake = shutil.which("cmake") or r"C:\Program Files\CMake\bin\cmake.exe"
+    cmake = shutil.which("cmake")
+    if cmake is None:
+        print("cmake not found. Install it with `pip install cmake` or your package manager.")
+        return 2
     exe = [cmake, "-S", str(SRC), "-B", str(BUILD), "-DNS_BUILD_PROFILE=ON"]
     r = subprocess.run(exe, capture_output=True, text=True, timeout=300)
     if r.returncode != 0:

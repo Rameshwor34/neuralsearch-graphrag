@@ -2,21 +2,20 @@
 
 ## Commands
 
+These run the same on Linux, macOS and Windows; each uses `.venv` when it
+exists ([`scripts/dev.py`](../scripts/dev.py)).
+
 ```bash
-# full suite (uses .venv on Windows; .venv/bin/python elsewhere)
-.venv/Scripts/python.exe -m pytest
-
-# one module
-.venv/Scripts/python.exe -m pytest tests/test_rag.py -q
-
-# lint and types
-.venv/Scripts/python.exe -m ruff check src tests scripts benchmarks integrations
-.venv/Scripts/python.exe -m mypy src/neuralsearch
+python scripts/dev.py test                          # full suite
+python scripts/dev.py test -- tests/test_rag.py -q  # one module
+python scripts/dev.py check                         # lint, format, mypy, suite
+python scripts/dev.py check --coverage              # plus the coverage gate
 ```
 
 The CI workflow (`.github/workflows/ci.yml`) runs ruff (lint and format), mypy,
 the C++ build and pytest with a coverage gate on Python 3.10 and 3.12, the
-Playwright UI tests in Chromium, and the Docker image with end-to-end and load
+Playwright UI tests in Chromium, the same install, C++ build and checks on
+Windows and macOS, and the Docker image with end-to-end and load
 checks, for every push and pull request to `main`.
 
 ## What is covered
@@ -46,6 +45,7 @@ checks, for every push and pull request to `main`.
 | `test_guard.py` | instructions aimed at a model are flagged and ordinary text is not; passages cannot close their tags; the rules go in the system message; copied sentences score full support while invented and uncited ones do not; a planted passage never reaches the model; a drifting model answer is replaced; stem matching and its refusal note; light stemming; evaluation fields |
 | `test_rerank.py` | the reranker reorders the first stage, blends scores, loads its model lazily at the pinned revision and falls back to CPU, with a stand-in model |
 | `test_load_test.py` | the load-test script's percentiles, pass and fail gates, API key header, unique queries and cache share, against a small stand-in server |
+| `test_dev_script.py` | the cross-platform task runner: virtualenv paths on Windows, Linux and macOS, install and check commands, cleaning caches without touching `.venv`, dry runs |
 | `test_tokenizer.py` | English gives the same tokens in both tokenizers; accents, case and full-width letters fold; Nepali, Russian and Arabic words stay whole; Chinese splits into character pairs; BM25 finds Nepali and Chinese documents; highlights mark the right words in French, Nepali and Chinese; the router counts words in any script; the tokenizer setting and the multilingual model |
 | `test_integrity.py` | cached embeddings are reused only for the same model commit, settings and passage text; an edited passage, a new revision, a short vector file or a cache from an older version is re-encoded; revision pins and the Hugging Face cache lookup |
 | `test_dense_index_choice.py` | which dense index the API builds: exact below the size threshold, C++ HNSW above it, fallbacks, forced kinds and HNSW parameters |
