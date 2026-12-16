@@ -6,8 +6,11 @@ that every number in a draft can be traced to a script and a run.
 
 ## Working title
 
-**When is graph retrieval worth its cost? Cheap post-retrieval signals for
-budget-aware routing in multi-hop RAG.**
+**When is graph retrieval worth its cost? An LLM-free, CPU-only study of graph
+expansion, routing and fusion on the HippoRAG 2 multi-hop sets.**
+
+(The first title promised a better router. The 1,000-question runs did not
+support that; see "What the runs said" below.)
 
 ## What is already known (related work)
 
@@ -36,12 +39,41 @@ Two gaps remain that this repository can fill without paid compute:
    between "share of queries sent to the graph" and quality, is rarely reported
    with confidence intervals.
 
+## What the runs said (2026-12-16)
+
+Full numbers, run ids and tests: [`results/multihop/RUN_2026-12-16.md`](../../results/multihop/RUN_2026-12-16.md).
+
+- **Routing at the top of the ranking does not pay.** On 3 × 1,000 questions no
+  router (fixed margin, tuned margin, learned on query features, learned on
+  post-retrieval features) differs from always-hybrid at nDCG@10 or Recall@5
+  (Holm p > 0.05). A perfect per-query router would gain at most 0.5 points,
+  because graph expansion rarely changes the top ten.
+- **The graph widens the candidate pool for free.** Graph-hybrid-PPR with title
+  links (no model, no LLM) lifts Recall@100 from 82.1 to 98.0 on 2Wiki, 81.1 to
+  88.9 on MuSiQue and 97.8 to 99.5 on HotpotQA, at about +50 ms p95. It never
+  lowers deep recall, and a perfect router would need it for only 3 to 22 % of
+  queries, but the learned routers cannot find those queries.
+- **Fusion weights matter more than routing.** Cross-validated min-max fusion at
+  a dense weight of about 0.7 beats dense alone on all three multi-hop sets
+  (+1.1, +0.8 and +4.3 nDCG@10 points, Holm p 0.0006) and closes the FiQA gap
+  that equal-weight RRF opened (0.3504 → 0.4139, dense 0.4035).
+
+So the paper's claim changes from "a better router" to a measured account of
+where an LLM-free graph pays (candidate recall, not top-k), with a negative
+routing result reported as such.
+
 ## Claim and research questions
 
-**Claim (to be tested, not assumed).** On multi-hop retrieval, a router that
-reads post-retrieval signals from the hybrid first stage chooses graph expansion
-better than a router that reads the query alone, at every graph budget, and the
-learned policy transfers across datasets better than a tuned threshold.
+**Revised claim.** Without an LLM or a GPU, (a) an entity graph with title
+links is a cheap way to raise multi-hop candidate recall, and its value shows
+only when a second stage (a reranker or a reader) reads the deeper pool; (b) on
+the top of the ranking, neither query-only nor post-retrieval routing signals
+beat always-hybrid, and the oracle gap is small; (c) a cross-validated fusion
+weight gives larger and significant gains than routing.
+
+**Original claim (tested, not supported).** A router that reads post-retrieval
+signals from the hybrid first stage chooses graph expansion better than a router
+that reads the query alone, at every graph budget.
 
 - **RQ1. Does graph expansion help, and where?** Hybrid vs graph-hybrid-PPR per
   dataset and per query, with paired significance (HotpotQA, 2Wiki, MuSiQue in
@@ -57,12 +89,15 @@ learned policy transfers across datasets better than a tuned threshold.
 - **RQ5. How far is a CPU-only, LLM-free stack from published systems?** Our
   Recall@5 next to the numbers HippoRAG 2 publishes for the same 1,000 queries
   and corpora (`results/published_hipporag2.json`).
+- **RQ6. Does a second stage cash in the wider pool?** Cross-encoder reranking
+  over the hybrid pool vs the graph pool at depth 100, and extractive-reader
+  EM/F1 over each system's top five.
 
 ## Protocol
 
 | Item | Choice | Where |
 |---|---|---|
-| Multi-hop data | HippoRAG 2 release: 1,000 queries each, corpora of 9,811 / 6,119 / 11,656 passages (same as their Table 1), pinned Hub revision and file hashes | `scripts/prepare_multihop.py`, `data/beir/*/SOURCE.json` |
+| Multi-hop data | HippoRAG 2 release: 1,000 queries each, corpora of 9,811 / 6,119 / 11,656 passages as in their Table 1 (11,654 for MuSiQue after removing 2 exact duplicates), pinned Hub revision and file hashes | `scripts/prepare_multihop.py`, `data/beir/*/SOURCE.json` |
 | Single-hop controls | BEIR SciFact, NFCorpus, FiQA | `benchmarks/run_benchmark.py` |
 | Retrieval metrics | nDCG@10, Recall@2/5/10/100, MRR@10 | `src/neuralsearch/eval/metrics.py` |
 | Answer metrics | AnswerRecall@k (gold answer string in top k), EM / F1 when a reader is run | `src/neuralsearch/eval/answers.py` |
@@ -95,14 +130,14 @@ Each item maps to the limitation list from the A*/Q1 review.
 | # | Limitation | Status |
 |---|---|---|
 | 1 | No novel claim | Claim and RQs above, positioned against six papers |
-| 2 | Thin router evidence | Learned router, CV, budget curves, transfer, significance: code done, runs in progress |
+| 2 | Thin router evidence | Done on 3 × 1,000 questions with CV and Holm tests; the router gives no significant gain (negative result, reported) |
 | 3 | Small multi-hop data | HippoRAG 2 1k sets (3 × 1,000 queries, full corpora) |
 | 4 | No published baselines | Published HippoRAG 2 table stored; LLM systems not re-run (needs paid compute) |
 | 5 | Patchy statistics | Bootstrap + randomization + Holm in every report table |
 | 6 | One encoder | bge-small/base/large, e5-base/large |
-| 7 | Shallow graph | Query-entity seeding added; LLM-built graph needs paid compute |
-| 8 | Graph rarely pays off | Answered by RQ1–RQ3 |
+| 7 | Shallow graph | Title links and query-entity seeding added (free); spaCy NER changed nothing; an LLM-built graph needs paid compute |
+| 8 | Graph rarely pays off | Answered: it pays in Recall@100 (2Wiki 82.1 → 98.0 with title links), not at the top ten |
 | 9 | No answer metrics | AnswerRecall@k, EM, F1, contains |
-| 10 | Fixed RRF fusion | Fusion study with per-query weights |
+| 10 | Fixed RRF fusion | Fixed: tuned min-max fusion beats dense and equal RRF on six sets; the service now uses it (dense weight 0.7) |
 | 11 | Slow reranking | int8, length-sorted batches, cascade; speed study |
 | 12 | CPU only | Still CPU only; GPU runs need paid compute |
