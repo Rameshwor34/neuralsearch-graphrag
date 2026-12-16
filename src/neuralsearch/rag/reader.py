@@ -8,8 +8,9 @@ The absolute numbers are not comparable with LLM readers: an extractive model
 cannot answer yes/no questions or compose an answer from two passages, and the
 report says so.
 
-The model is loaded lazily through ``transformers``; tests pass a fake ``qa``
-callable instead.
+The model is loaded lazily through ``transformers`` (``AutoModelForQuestionAnswering``,
+decoded here because transformers 5 dropped the question-answering pipeline);
+tests pass a fake ``qa`` callable instead.
 """
 
 from __future__ import annotations
@@ -56,16 +57,7 @@ class ExtractiveReader:
 
     def _pipeline(self) -> QAFunction:
         if self._qa is None:
-            from transformers import pipeline
-
-            qa_pipe = pipeline("question-answering", model=self.model, device=-1)
-
-            def run(question: str, contexts: Sequence[str]) -> list[dict[str, Any]]:
-                inputs = [{"question": question, "context": text} for text in contexts]
-                out = qa_pipe(inputs, batch_size=self.batch_size, handle_impossible_answer=False)
-                return out if isinstance(out, list) else [out]
-
-            self._qa = run
+            self._qa = _span_model(self.model, self.batch_size)
         return self._qa
 
     def read(self, question: str, passages: Sequence[str]) -> Reading:
@@ -80,3 +72,72 @@ class ExtractiveReader:
         return Reading(
             str(best.get("answer", "")).strip(), float(best.get("score", 0.0)), best_index
         )
+
+
+def best_span(starts: Any, ends: Any, max_answer: int = 30) -> tuple[int, int, float]:
+    """Indices ``(i, j)`` maximising ``starts[i] + ends[j]`` with ``i <= j < i + max_answer``."""
+    import numpy as np
+
+    s = np.asarray(starts, dtype=float)
+    e = np.asarray(ends, dtype=float)
+    n = len(s)
+    if n == 0 or len(e) != n:
+        raise ValueError("start and end logits must be non-empty and the same length")
+    grid = s[:, None] + e[None, :]
+    rows, cols = np.indices((n, n))
+    grid[(cols < rows) | (cols - rows >= max_answer)] = -np.inf
+    best = int(np.argmax(grid))
+    i, j = divmod(best, n)
+    return i, j, float(grid[i, j])
+
+
+def _span_model(
+    model_name: str, batch_size: int, max_length: int = 384, max_answer: int = 30
+) -> QAFunction:
+    """Best-span decoding for an extractive QA model, one score per context.
+
+    The score is the start plus end logit of the best valid span (end not
+    before start, at most ``max_answer`` tokens, inside the context), which is
+    comparable across contexts of the same question.
+    """
+    import torch
+    from transformers import AutoModelForQuestionAnswering, AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    model = AutoModelForQuestionAnswering.from_pretrained(model_name)
+    model.eval()
+
+    def run(question: str, contexts: Sequence[str]) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        for start in range(0, len(contexts), batch_size):
+            chunk = list(contexts[start : start + batch_size])
+            enc = tokenizer(
+                [question] * len(chunk),
+                chunk,
+                truncation="only_second",
+                max_length=max_length,
+                padding=True,
+                return_offsets_mapping=True,
+                return_tensors="pt",
+            )
+            offsets = enc.pop("offset_mapping")
+            with torch.no_grad():
+                out = model(**enc)
+            for row, context in enumerate(chunk):
+                ids = enc.sequence_ids(row)
+                inside = [i for i, sid in enumerate(ids) if sid == 1]
+                if not inside:
+                    results.append({"answer": "", "score": float("-inf")})
+                    continue
+                lo, hi = inside[0], inside[-1]
+                i, j, span_score = best_span(
+                    out.start_logits[row, lo : hi + 1].numpy(),
+                    out.end_logits[row, lo : hi + 1].numpy(),
+                    max_answer,
+                )
+                char_start = int(offsets[row, lo + i, 0])
+                char_end = int(offsets[row, lo + j, 1])
+                results.append({"answer": context[char_start:char_end], "score": span_score})
+        return results
+
+    return run

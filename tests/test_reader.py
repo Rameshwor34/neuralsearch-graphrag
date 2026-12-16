@@ -33,3 +33,15 @@ def test_reader_reads_only_k_passages_and_handles_none():
     assert reader.read("q", ["  ", ""]).passage == -1
     with pytest.raises(ValueError):
         ExtractiveReader(k=0)
+
+
+def test_best_span_respects_order_and_length():
+    from neuralsearch.rag.reader import best_span
+
+    # The best unconstrained pair (start 3, end 0) is invalid: end before start.
+    i, j, score = best_span([0, 0, 0, 5], [4, 0, 1, 0])
+    assert (i, j, score) == (3, 3, 5.0)
+    i, j, _ = best_span([5, 0, 0, 0], [0, 0, 0, 9], max_answer=2)
+    assert j - i < 2
+    with pytest.raises(ValueError):
+        best_span([], [])
