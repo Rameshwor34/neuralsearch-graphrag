@@ -50,6 +50,13 @@ neuralsearch-bench = "neuralsearch.eval.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+# Non-Python files that must ship inside the wheel. Without this the demo UI
+# (api/static/index.html) and a C++ core built in place were left out of any
+# non-editable install, including the Docker image.
+[tool.setuptools.package-data]
+"neuralsearch.api" = ["static/*.html"]
+neuralsearch = ["_hnsw_cpp*.so", "_hnsw_cpp*.pyd"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

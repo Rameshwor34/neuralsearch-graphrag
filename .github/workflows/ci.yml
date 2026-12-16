@@ -37,3 +37,33 @@ jobs:
 
       - name: Tests
         run: pytest -q --cov=neuralsearch --cov-report=term-missing
+
+      - name: Wheel ships the demo UI
+        run: |
+          python -m pip wheel --no-deps -w dist .
+          python -m zipfile -l dist/neuralsearch-*.whl | grep -q "neuralsearch/api/static/index.html"
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -f docker/Dockerfile -t neuralsearch:ci .
+
+      - name: Smoke test
+        run: |
+          docker run -d --name ns -p 8000:8000 neuralsearch:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/health && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8000/health
+          curl -fsS http://127.0.0.1:8000/ | grep -qi "<html"
+          docker exec ns python -c "from neuralsearch.hnsw import available_backends as a; b = a(); print(b); assert 'cpp' in b"
+          test "$(docker exec ns id -u)" != "0"
+          docker image ls neuralsearch:ci --format 'image size: {{.Size}}'
+
+      - name: Container logs
+        if: failure()
+        run: docker logs ns || true
