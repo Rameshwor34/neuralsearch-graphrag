@@ -30,6 +30,9 @@ on:
       study:
         description: Arguments for benchmarks/router_study.py, run last (empty skips it)
         default: ""
+      fusion:
+        description: Arguments for benchmarks/fusion_study.py, run last (empty skips it)
+        default: ""
 
 permissions:
   contents: read
@@ -46,6 +49,7 @@ jobs:
       PREPARE: ${{ inputs.prepare }}
       ROUTING: ${{ inputs.routing }}
       STUDY: ${{ inputs.study }}
+      FUSION: ${{ inputs.fusion }}
     steps:
       - uses: actions/checkout@v4
 
@@ -122,6 +126,13 @@ jobs:
               print(transfer.read_text()[:8000])
           PY
 
+      - name: Fusion study
+        if: inputs.fusion != ''
+        run: |
+          # shellcheck disable=SC2086
+          set -o pipefail
+          python benchmarks/fusion_study.py $FUSION 2>&1 | tee fusion.log
+
       - name: Tables
         if: inputs.datasets != 'none'
         run: |
@@ -141,4 +152,5 @@ jobs:
             benchmark.log
             routing.log
             study.log
+            fusion.log
             data/beir/*/SOURCE.json
