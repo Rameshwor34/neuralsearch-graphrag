@@ -126,6 +126,22 @@ off, logged at error level and listed under `disabled_modes` in `/health`.
 Set `NEURALSEARCH_REQUIRED_MODES=bm25` to keep keyword search up when the
 dense model is unavailable.
 
+### Settings
+
+All settings are environment variables; [`.env.example`](../.env.example)
+lists each one with its default. Copy it to `.env` next to
+`docker-compose.yml` and uncomment what you change. To check a configuration
+before you deploy it:
+
+```bash
+docker run --rm --env-file .env neuralsearch:latest python -m neuralsearch.settings
+```
+
+It prints the values the service will use, with keys hidden, and exits 1
+naming every bad value. The service runs the same check at start-up, so a typo
+in a number or a choice fails at once with the variable's name in
+`/health/ready`, not later on the first request.
+
 Optional environment variables:
 
 | Variable | Effect |
@@ -139,6 +155,7 @@ Optional environment variables:
 | `NEURALSEARCH_DENSE_INDEX` | `auto` (exact below 50k passages, C++ HNSW above), or a fixed index such as `own-hnsw` |
 | `NEURALSEARCH_HNSW_EF` | HNSW search effort (80); raise it for recall, lower it for speed |
 | `NEURALSEARCH_LLM` | `ollama` turns on grounded prose answers; unset means extractive |
+| `NEURALSEARCH_OLLAMA_HOST` / `NEURALSEARCH_OLLAMA_MODEL` | Ollama server (`OLLAMA_HOST`, else `http://127.0.0.1:11434`) and model (`llama3.2`) |
 | `NEURALSEARCH_API_KEYS` / `NEURALSEARCH_API_KEYS_FILE` | API keys (comma-separated, or one per line in a file) |
 | `NEURALSEARCH_RATE_LIMIT` | requests per key, for example `60/minute` |
 | `NEURALSEARCH_CORS_ORIGINS` | browser origins allowed to call the API |

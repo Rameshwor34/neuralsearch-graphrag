@@ -5,6 +5,10 @@ services:
       dockerfile: docker/Dockerfile
     ports:
       - "8000:8000"
+    # Settings from .env (copy .env.example); the lines under environment win.
+    env_file:
+      - path: .env
+        required: false
     environment:
       NEURALSEARCH_DATASET: scifact
       NEURALSEARCH_MODEL: bge-small-en-v1.5
@@ -17,6 +21,12 @@ services:
       # NEURALSEARCH_API_KEYS: change-me
       # NEURALSEARCH_ADMIN_KEYS: change-me-too    # may add and delete documents
       # NEURALSEARCH_RATE_LIMIT: 60/minute
+      # Grounded prose answers from an Ollama server running on this machine:
+      # NEURALSEARCH_LLM: ollama
+      # NEURALSEARCH_OLLAMA_HOST: http://host.docker.internal:11434
+    extra_hosts:
+      # Lets the container reach services on this machine (an Ollama server) on Linux too.
+      - "host.docker.internal:host-gateway"
     volumes:
       # Keep the downloaded data, embeddings and models between restarts.
       # Named volumes, not host folders: Docker creates them owned by the

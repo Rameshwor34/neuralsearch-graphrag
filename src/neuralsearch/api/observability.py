@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 import sys
 import threading
@@ -83,8 +82,10 @@ class TextFormatter(logging.Formatter):
 
 def configure_logging(fmt: str | None = None, level: str | None = None) -> logging.Logger:
     """Attach one handler to the ``neuralsearch`` logger (idempotent)."""
-    fmt = (fmt or os.environ.get("NEURALSEARCH_LOG_FORMAT", "text")).strip().lower()
-    level = (level or os.environ.get("NEURALSEARCH_LOG_LEVEL", "INFO")).strip().upper()
+    from neuralsearch import settings as cfg
+
+    fmt = (fmt or cfg.value("NEURALSEARCH_LOG_FORMAT")).strip().lower()
+    level = (level or cfg.value("NEURALSEARCH_LOG_LEVEL")).strip().upper()
     if fmt not in {"json", "text"}:
         raise ValueError(f"NEURALSEARCH_LOG_FORMAT must be json or text, got {fmt!r}")
     root = logging.getLogger("neuralsearch")

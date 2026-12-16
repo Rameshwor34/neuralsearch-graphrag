@@ -4,7 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "neuralsearch"
-version = "0.1.0"
+# The version lives in src/neuralsearch/__init__.py only.
+dynamic = ["version"]
 description = "Measured lexical + dense + rerank + graph retrieval stack with a from-scratch HNSW"
 readme = "README.md"
 license = { text = "MIT" }
@@ -49,6 +50,9 @@ ui = ["playwright>=1.44"]
 [project.scripts]
 neuralsearch-bench = "neuralsearch.eval.cli:main"
 neuralsearch-corpus = "neuralsearch.data.corpus:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "neuralsearch.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

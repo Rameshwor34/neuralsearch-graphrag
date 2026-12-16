@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import os
 import threading
 import time
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from typing import Any
 
+from neuralsearch import settings as cfg
 from neuralsearch.api.observability import Histogram
 from neuralsearch.api.store import DocumentError, LiveIndex, NewDocument, VisibleRetriever
 from neuralsearch.rag.answer import Answer, Answerer, OllamaClient
@@ -70,7 +70,7 @@ class SearchService:
         self._communities: list[dict[str, Any]] | None = None
         # Optional local generator: NEURALSEARCH_LLM=ollama turns on grounded
         # prose; without it answers stay extractive and deterministic.
-        choice = (llm if llm is not None else os.environ.get("NEURALSEARCH_LLM", "")).lower()
+        choice = (llm if llm is not None else cfg.value("NEURALSEARCH_LLM")).lower()
         self.llm_name = "ollama" if choice == "ollama" else "none"
         self._answerer = Answerer(
             self.retrievers,

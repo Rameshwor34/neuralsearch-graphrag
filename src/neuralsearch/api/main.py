@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
@@ -16,6 +15,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
+from neuralsearch import __version__
+from neuralsearch import settings as cfg
 from neuralsearch.api.observability import HttpMetrics, RequestContext, configure_logging
 from neuralsearch.api.security import Guard, SecuritySettings
 from neuralsearch.api.service import MODES, SearchService
@@ -96,8 +97,14 @@ class ServiceHolder:
             service = self.builder()
         except Exception as exc:
             from neuralsearch.data.corpus import CorpusError
+            from neuralsearch.settings import SettingsError
 
-            reason = f"corpus error: {exc}" if isinstance(exc, CorpusError) else repr(exc)
+            if isinstance(exc, SettingsError):
+                reason = "invalid settings: " + "; ".join(exc.problems)
+            elif isinstance(exc, CorpusError):
+                reason = f"corpus error: {exc}"
+            else:
+                reason = repr(exc)
             logger.exception("search service failed to start: %s", reason)
             with self._lock:
                 self.status = "failed"
@@ -156,7 +163,11 @@ def create_app(
     """
 
     holder = ServiceHolder(service, builder or (_default_builder if bootstrap else None))
-    guard = Guard(security)
+    try:
+        guard = Guard(security)
+    except cfg.SettingsError:
+        cfg.check()  # an access setting is bad: report every bad setting, not just it
+        raise
     http_metrics = HttpMetrics()
     get_service = holder.get
 
@@ -164,13 +175,13 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if bootstrap:  # the served app; tests that inject a service keep pytest's logging
             configure_logging()
-        if os.environ.get("NEURALSEARCH_LAZY_START", "").strip() not in {"1", "true"}:
+        if not cfg.value("NEURALSEARCH_LAZY_START"):
             holder.start()
         yield
 
     app = FastAPI(
         title="NeuralSearch",
-        version="1.0.0",
+        version=__version__,
         description="Lexical, dense, hybrid, reranked and graph retrieval over one corpus.",
         lifespan=lifespan,
     )
@@ -193,7 +204,11 @@ def create_app(
     @app.get("/health")
     def health() -> dict[str, Any]:
         """Overview for people: build state, counters and loaded modes."""
-        info = {**holder.describe(), "auth": "api-key" if guard.settings.auth_enabled else "none"}
+        info = {
+            **holder.describe(),
+            "version": __version__,
+            "auth": "api-key" if guard.settings.auth_enabled else "none",
+        }
         if holder.service is None:
             return {**info, "modes": []}
         return {**info, **holder.service.snapshot()}

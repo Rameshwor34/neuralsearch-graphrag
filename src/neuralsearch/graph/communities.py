@@ -77,11 +77,14 @@ def _leading_sentences(text: str, limit: int) -> str:
     return " ".join(out)[:500]
 
 
-def _ollama_summary(prompt: str, model: str = "llama3.2", timeout: float = 30.0) -> str | None:
+def _ollama_summary(prompt: str, model: str | None = None, timeout: float = 30.0) -> str | None:
     """Ask a local Ollama model for a summary; ``None`` when unavailable."""
+    from neuralsearch import settings as cfg
+
+    model = model or cfg.value("NEURALSEARCH_OLLAMA_MODEL")
     payload = json.dumps({"model": model, "prompt": prompt, "stream": False}).encode()
     request = urllib.request.Request(
-        "http://127.0.0.1:11434/api/generate",
+        f"{cfg.ollama_host()}/api/generate",
         data=payload,
         headers={"Content-Type": "application/json"},
     )
