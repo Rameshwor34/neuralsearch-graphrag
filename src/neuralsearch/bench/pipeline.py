@@ -131,6 +131,7 @@ class BenchmarkRunner:
         depths: Sequence[int] | None = None,
         weights: Sequence[float] | None = None,
         parts: Sequence[Retriever] | None = None,
+        parallel: bool = False,
     ) -> HybridRetriever:
         """Fuse BM25 and dense search.
 
@@ -145,6 +146,7 @@ class BenchmarkRunner:
             weights=weights,
             fusion=fusion,
             label=label,
+            parallel=parallel,
         )
 
     def splade(

@@ -230,6 +230,30 @@ SETTINGS: tuple[Setting, ...] = (
         "access",
         minimum=0.001,
     ),
+    _s(
+        "QUERY_BATCH",
+        "32",
+        "int",
+        "most queries encoded together when requests arrive at once (1 turns batching off)",
+        "running",
+        minimum=1,
+    ),
+    _s(
+        "RESULT_CACHE_SIZE",
+        "1024",
+        "int",
+        "searches kept in memory per process (0 turns the cache off)",
+        "running",
+        minimum=0,
+    ),
+    _s(
+        "RESULT_CACHE_TTL_S",
+        "300",
+        "float",
+        "seconds a cached search stays valid; document changes clear it at once",
+        "running",
+        minimum=0.001,
+    ),
     _s("METRICS_PUBLIC", "", "bool", "1 leaves /metrics open when keys are on", "access"),
     # --- running
     _s(

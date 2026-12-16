@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-298%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-306%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -706,6 +706,11 @@ read). `router` runs graph expansion only when the top hybrid scores nearly tie
 (see [Query-type routing](#query-type-routing)); `splade` loads only with
 `NEURALSEARCH_SPLADE=1`.
 
+Under load the service batches query encoding (concurrent requests share one
+encoder call; a lone request is not delayed), runs the BM25 and dense halves of
+a hybrid search side by side, and answers repeated searches from an in-memory
+cache (`"cached": true` in the response). Any document change clears the cache.
+
 Every response carries an `X-Request-ID` header (the caller's own, when it is a
 safe token, or a new one), and every log line written for that request
 carries the same id, so a support ticket can quote it. Each mode loads on its
@@ -734,6 +739,8 @@ the service runs the same check before it loads anything, and warns about
 | `NEURALSEARCH_DENSE_INDEX` | `auto` | `auto` searches exactly below 50k passages and uses the C++ HNSW above; or force `flat`, `own-hnsw`, `hnswlib`, `faiss-flat`, `faiss-hnsw` |
 | `NEURALSEARCH_HNSW_M` / `NEURALSEARCH_HNSW_EF_CONSTRUCTION` / `NEURALSEARCH_HNSW_EF` | `32` / `200` / `80` | HNSW graph degree, build effort and search effort (`ef=80` gave recall 1.0 on SciFact) |
 | `NEURALSEARCH_SPLADE` | off | `1` adds the `splade` mode (needs torch, downloads a 440 MB model, covers the start-up corpus only) |
+| `NEURALSEARCH_QUERY_BATCH` | `32` | most queries encoded together when requests arrive at once; `1` turns batching off |
+| `NEURALSEARCH_RESULT_CACHE_SIZE` / `NEURALSEARCH_RESULT_CACHE_TTL_S` | `1024` / `300` | searches kept in memory per process and for how long (`0` turns it off); any document change clears it |
 | `NEURALSEARCH_LLM` | empty (extractive) | `ollama` for local LLM prose |
 | `NEURALSEARCH_OLLAMA_HOST` | `OLLAMA_HOST`, else `http://127.0.0.1:11434` | Ollama server; in Docker use `http://host.docker.internal:11434` or the service name |
 | `NEURALSEARCH_OLLAMA_MODEL` / `NEURALSEARCH_OLLAMA_TIMEOUT_S` | `llama3.2` / `60` | Ollama model for answers and community summaries, and seconds to wait for one |
@@ -768,7 +775,7 @@ dependencies (`.[api,ingest]` plus numpy, scipy, networkx and the test tools), s
 no model, GPU or network download is needed. It also checks that the wheel ships
 the demo UI, and a second job builds the Docker image and smoke-tests it.
 
-With that install the suite collects 309 tests: **298 pass and 11 skip**. The
+With that install the suite collects 317 tests: **306 pass and 11 skip**. The
 skips guard optional parts that CI does not install:
 
 | Skipped | Count | Missing |

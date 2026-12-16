@@ -152,6 +152,14 @@ def build_service(
     def build_dense() -> Any:
         kind, index_kwargs = dense_index_choice(len(runner.doc_ids))
         dense = runner.dense(kind, **index_kwargs)
+        batch = cfg.value("NEURALSEARCH_QUERY_BATCH")
+        served: Any = dense
+        encoder = getattr(served, "encoder", None)
+        if batch > 1 and hasattr(encoder, "encode_queries"):
+            from neuralsearch.dense.batching import QueryBatcher
+
+            # Concurrent requests share one encoder call (see dense/batching.py).
+            served.encoder = QueryBatcher(encoder, max_batch=batch)
         logger.info(
             "dense index: %s over %d passages",
             dense.index.stats()["backend"],
@@ -163,7 +171,9 @@ def build_service(
     dense = load("dense", build_dense)
     # Fuse the very retrievers served above, so hybrid uses the chosen dense
     # index and sees documents added at run time.
-    hybrid = load("hybrid", lambda: runner.hybrid(parts=[bm25, dense]), needs=("bm25", "dense"))
+    hybrid = load(
+        "hybrid", lambda: runner.hybrid(parts=[bm25, dense], parallel=True), needs=("bm25", "dense")
+    )
     base_mode = "hybrid" if hybrid is not None else "bm25"
     base: Any = retrievers.get(base_mode)
 
