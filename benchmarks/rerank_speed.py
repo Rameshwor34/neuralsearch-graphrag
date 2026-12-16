@@ -91,7 +91,12 @@ def main(argv: list[str] | None = None) -> int:
     per_query: dict[str, dict[str, float]] = {}
     for name, retriever in systems.items():
         base.current = next(iter(queries))
-        retriever.search(queries[base.current], k=10)  # load and warm the model
+        try:
+            retriever.search(queries[base.current], k=10)  # load and warm the model
+        except Exception as exc:  # one broken configuration should not lose the others
+            print(f"  [{name:<28}] failed: {type(exc).__name__}: {exc}")
+            rows[name] = {"error": f"{type(exc).__name__}: {exc}"}
+            continue
         run: dict[str, dict[str, float]] = {}
         latencies = []
         for qid, text in queries.items():
@@ -110,7 +115,9 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     reference = "bge-base-d50"
-    others = [n for n in systems if n != reference]
+    others = [n for n in per_query if n != reference]
+    if reference not in per_query:
+        others = []
     comparisons = [compare(reference, n, per_query[reference], per_query[n]) for n in others]
     for c, p in zip(comparisons, holm([c.p_value for c in comparisons]), strict=True):
         row = c.as_dict()

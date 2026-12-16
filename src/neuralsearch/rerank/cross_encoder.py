@@ -141,5 +141,8 @@ def _quantized(model: Any, device: str) -> Any:
     inner = getattr(model, "model", None)
     if inner is None:
         return model
-    model.model = torch.quantization.quantize_dynamic(inner, {torch.nn.Linear}, dtype=torch.qint8)
+    # Swap the layers in place. Assigning a new ``model.model`` breaks with
+    # sentence-transformers 5, where ``model`` is a read-through property and the
+    # assignment registers an extra module that receives the tokenizer output.
+    torch.quantization.quantize_dynamic(inner, {torch.nn.Linear}, dtype=torch.qint8, inplace=True)
     return model
