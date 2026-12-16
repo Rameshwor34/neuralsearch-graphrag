@@ -162,9 +162,7 @@ def test_cpp_parallel_build_matches_sequential_recall():
     """The locked parallel build must keep the sequential build's recall."""
     rng = np.random.default_rng(11)
     centres = rng.normal(size=(12, 24)) * 3
-    points = np.vstack([c + rng.normal(size=(250, 24)) * 0.3 for c in centres]).astype(
-        np.float32
-    )
+    points = np.vstack([c + rng.normal(size=(250, 24)) * 0.3 for c in centres]).astype(np.float32)
     queries = points[:60]
     # The core ranks by cosine, so the exact truth must normalise both sides.
     unit = points / np.linalg.norm(points, axis=1, keepdims=True)
@@ -196,9 +194,7 @@ def test_cpp_sequential_build_is_deterministic():
     """The single-threaded graph is deterministic, link for link."""
     rng = np.random.default_rng(11)
     centres = rng.normal(size=(12, 24)) * 3
-    points = np.vstack([c + rng.normal(size=(250, 24)) * 0.3 for c in centres]).astype(
-        np.float32
-    )
+    points = np.vstack([c + rng.normal(size=(250, 24)) * 0.3 for c in centres]).astype(np.float32)
 
     def build() -> tuple[int, int]:
         g = get_hnsw_class("cpp")(dim=24, M=16, ef_construction=60, ef_search=100, seed=5)
@@ -217,9 +213,7 @@ def test_cpp_parallel_build_overlaps_sequential_graph():
     """The parallel graph must keep most of the sequential graph's links."""
     rng = np.random.default_rng(11)
     centres = rng.normal(size=(12, 24)) * 3
-    points = np.vstack([c + rng.normal(size=(250, 24)) * 0.3 for c in centres]).astype(
-        np.float32
-    )
+    points = np.vstack([c + rng.normal(size=(250, 24)) * 0.3 for c in centres]).astype(np.float32)
 
     def build(threads: int):
         g = get_hnsw_class("cpp")(dim=24, M=16, ef_construction=60, ef_search=100, seed=5)

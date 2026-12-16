@@ -212,9 +212,7 @@ def evaluate_dataset(args: argparse.Namespace, name: str) -> dict[str, Any]:
             "Recall@100": metrics.get("Recall@100", 0.0),
         }
         for weight in (0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
-        for metrics in [
-            _replay(components, [1.0, 1.0, weight], runner.query_ids, runner.qrels)
-        ]
+        for metrics in [_replay(components, [1.0, 1.0, weight], runner.query_ids, runner.qrels)]
     ]
     dense_splade_weights = [
         {

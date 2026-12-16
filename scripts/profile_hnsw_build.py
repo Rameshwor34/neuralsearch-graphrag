@@ -84,9 +84,7 @@ def build_profile_binary() -> Path:
     if cmake is None:
         raise RuntimeError("cmake not found; run `python scripts/build_cpp.py` first")
     if not (CPP_BUILD / "CMakeCache.txt").exists():
-        raise RuntimeError(
-            "C++ HNSW build folder missing; run `python scripts/build_cpp.py` first"
-        )
+        raise RuntimeError("C++ HNSW build folder missing; run `python scripts/build_cpp.py` first")
     configure = subprocess.run(
         [
             cmake,
@@ -124,9 +122,7 @@ def build_profile_binary() -> Path:
         print(build.stderr[-3000:], file=sys.stderr)
         raise RuntimeError("profile binary build failed")
 
-    candidates = list(CPP_BUILD.rglob("hnsw_profile.exe")) + list(
-        CPP_BUILD.rglob("hnsw_profile")
-    )
+    candidates = list(CPP_BUILD.rglob("hnsw_profile.exe")) + list(CPP_BUILD.rglob("hnsw_profile"))
     if not candidates:
         raise RuntimeError("hnsw_profile binary not found after the build")
     return candidates[0]

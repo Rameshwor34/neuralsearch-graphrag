@@ -113,9 +113,7 @@ def test_low_coverage_is_refused():
 
 
 def test_answerer_default_is_extractive_with_citations():
-    answerer = Answerer(
-        {"hybrid": StubRetriever("hybrid", [("d1", 0.9), ("d3", 0.4)])}, TEXTS
-    )
+    answerer = Answerer({"hybrid": StubRetriever("hybrid", [("d1", 0.9), ("d3", 0.4)])}, TEXTS)
     result = answerer.answer("does aspirin reduce heart attack risk")
     assert result.method == "extractive"
     assert result.cited == [1]

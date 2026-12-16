@@ -149,9 +149,7 @@ def main(argv: list[str] | None = None) -> int:
 
     summaries = {
         variant: {
-            name: summarise(
-                [row for row in rows if name == "all" or row["split"] == name], variant
-            )
+            name: summarise([row for row in rows if name == "all" or row["split"] == name], variant)
             for name in ("dev", "test", "all")
         }
         for variant in ("exact", "stem")
@@ -161,9 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     paired = {
         name: bootstrap_paired(
             [
-                (
-                    row["precision"] if not row["refused_stem"] and row["citations"] > 0 else 0.0
-                )
+                (row["precision"] if not row["refused_stem"] and row["citations"] > 0 else 0.0)
                 - (row["precision"] if not row["refused_exact"] and row["citations"] > 0 else 0.0)
                 for row in rows
                 if name == "all" or row["split"] == name

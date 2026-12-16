@@ -90,9 +90,7 @@ class BEIRDataset:
             "split": self.split,
             "documents": len(self.corpus),
             "queries": len(self.queries),
-            "graded_qrels": any(
-                rel > 1 for rows in self.qrels.values() for rel in rows.values()
-            ),
+            "graded_qrels": any(rel > 1 for rows in self.qrels.values() for rel in rows.values()),
             "judged_pairs": sum(len(rows) for rows in self.qrels.values()),
         }
 

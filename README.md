@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-362%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-380%20passed%20%C2%B7%205%20skipped-brightgreen)](#tests-and-ci)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -780,30 +780,35 @@ the service runs the same check before it loads anything, and warns about
 ## Tests and CI
 
 ```bash
-python -m pytest                          # full suite
-python -m ruff check src tests benchmarks # lint
-python -m mypy src                        # types
+python -m pip install -e ".[api,ingest,test]"
+python scripts/build_cpp.py                          # optional C++ core
+python -m pytest --cov=neuralsearch                  # suite and coverage gate
+python -m ruff check src tests benchmarks scripts    # lint
+python -m ruff format --check src tests benchmarks scripts
+python -m mypy src                                   # types
 ```
 
-[CI](.github/workflows/ci.yml) runs ruff, mypy and pytest with coverage on Python
-3.10 and 3.12 for every push and pull request to `main`. It installs only the CPU
-dependencies (`.[api,ingest]` plus numpy, scipy, networkx and the test tools), so
-no model, GPU or network download is needed. It also checks that the wheel ships
-the demo UI, and a second job builds the Docker image and smoke-tests it.
+[CI](.github/workflows/ci.yml) runs three jobs on every push and pull request to
+`main`:
 
-With that install the suite collects 373 tests: **362 pass and 11 skip**. The
-skips guard optional parts that CI does not install:
+| Job | What it checks |
+|---|---|
+| `test` (Python 3.10 and 3.12) | installs `.[api,ingest,test]`, lint, format, mypy, builds the C++ core and fails if it does not import, then the suite with a **coverage gate** (`fail_under` in [`pyproject.toml`](pyproject.toml), 86 % measured), and that the wheel ships the demo UI |
+| `ui` | the Playwright browser tests of the demo page in Chromium; the job fails if any of them skips |
+| `docker` | builds the image, then end-to-end checks against a running container: customer corpus, run-time documents, observability, filters and highlights, Nepali and Chinese keyword search, a **load test** ([`load_test.py`](benchmarks/load_test.py): 400 BM25 searches at 16 at a time and 200 hybrid searches at 8, no failures allowed, p95 under 1 s and 3 s) and pinned model revisions |
+
+No model, GPU or dataset download is needed outside the Docker job. In the
+`test` job the suite collects 385 tests: **380 pass and 5 skip**. The skips guard
+optional parts that job does not install:
 
 | Skipped | Count | Missing |
 |---|---:|---|
-| C++ core tests | 6 | the built extension |
 | report plot tests | 2 | matplotlib |
 | spaCy extractor test | 1 | spaCy |
 | SPLADE pooling test | 1 | torch |
-| Playwright UI module | 1 | Playwright |
+| Playwright UI module | 1 | Playwright (run in the `ui` job) |
 
-With the C++ core built and the `dev`, `graph`, `splade` and `ui` extras
-installed they run too. What each test file covers is in
+With the `dev`, `graph`, `splade` and `ui` extras installed they run too. What each test file covers is in
 [`docs/TESTING.md`](docs/TESTING.md).
 
 ## Repository layout
