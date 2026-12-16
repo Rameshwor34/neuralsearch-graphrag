@@ -84,8 +84,8 @@ distance evaluations and spends 23.0 s of 30.4 s inside them: 76 % of the
 build. The rest is link bookkeeping. Distance work is per node, so the insert
 batch now runs on several threads.
 
-Real SciFact vectors, same machine, 3 runs, median (`scripts/_tmp_ab_check.py`, old
-core built from the previous commit):
+Real SciFact vectors, same machine, 3 runs, median (a one-off A/B script that
+is not kept in the repository; the old core was built from the previous commit):
 
 | Core | Build (s) | Recall@10, ef=10 | Recall@10, ef=80 |
 |---|---|---|---|
