@@ -27,6 +27,9 @@ on:
       routing:
         description: Arguments for benchmarks/evaluate_routing.py, run last (empty skips it)
         default: ""
+      study:
+        description: Arguments for benchmarks/router_study.py, run last (empty skips it)
+        default: ""
 
 permissions:
   contents: read
@@ -42,6 +45,7 @@ jobs:
       RERANK_MODEL: ${{ inputs.rerank_model }}
       PREPARE: ${{ inputs.prepare }}
       ROUTING: ${{ inputs.routing }}
+      STUDY: ${{ inputs.study }}
     steps:
       - uses: actions/checkout@v4
 
@@ -102,6 +106,22 @@ jobs:
           set -o pipefail
           python benchmarks/evaluate_routing.py $ROUTING 2>&1 | tee routing.log
 
+      - name: Router study
+        if: inputs.study != ''
+        run: |
+          # shellcheck disable=SC2086
+          set -o pipefail
+          python benchmarks/router_study.py $STUDY 2>&1 | tee study.log
+          python - <<'PY'
+          import json, pathlib
+          for path in sorted(pathlib.Path("results").glob("*/router_study.json")):
+              print(path)
+              print(json.dumps(json.load(open(path))["metrics"], indent=1)[:20000])
+          transfer = pathlib.Path("results/router_transfer.json")
+          if transfer.exists():
+              print(transfer.read_text()[:8000])
+          PY
+
       - name: Tables
         if: inputs.datasets != 'none'
         run: |
@@ -120,4 +140,5 @@ jobs:
             results/
             benchmark.log
             routing.log
+            study.log
             data/beir/*/SOURCE.json
