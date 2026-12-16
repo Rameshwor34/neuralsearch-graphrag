@@ -17,11 +17,16 @@ from typing import Any
 
 from neuralsearch import settings as cfg
 from neuralsearch.api.observability import Histogram
+from neuralsearch.api.results import check_filters, highlight, matches, parent_id
 from neuralsearch.api.store import DocumentError, LiveIndex, NewDocument, VisibleRetriever
 from neuralsearch.rag.answer import Answer, Answerer, OllamaClient
 from neuralsearch.retrieval import Retriever
 
-MODES = ("bm25", "dense", "hybrid", "rerank", "graph")
+MODES = cfg.MODES
+
+#: Deepest result a search can reach (offset + k), and the most candidates a
+#: filtered search reads before it gives up looking for more matches.
+MAX_WINDOW = 1000
 
 logger = logging.getLogger("neuralsearch.service")
 
@@ -39,8 +44,12 @@ class SearchService:
         corpus_name: str = "",
         live: LiveIndex | None = None,
         disabled_modes: Mapping[str, str] | None = None,
+        passage_info: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> None:
         self.corpus_name = corpus_name
+        # Title, source file and any other fields per passage of the corpus the
+        # service started with; documents added later carry their own.
+        self._passage_info = passage_info or {}
         # Modes that failed to load, with the reason: shown in /health and as
         # neuralsearch_mode_up 0, so a degraded service is visible, not silent.
         self.disabled_modes = dict(disabled_modes or {})
@@ -93,11 +102,52 @@ class SearchService:
             raise KeyError(f"mode {mode!r} is not loaded; available: {self.modes}")
         return self.retrievers[mode]
 
-    def search(self, query: str, mode: str = "hybrid", k: int = 10) -> dict[str, Any]:
+    def fields(self, passage_id: str) -> dict[str, Any]:
+        """What a result says about its passage, and what filters can match.
+
+        ``document_id`` and ``title`` always; ``source`` for file corpora; and
+        the metadata a client sent with a document it added.
+        """
+        doc_id = parent_id(passage_id)
+        base = self._passage_info.get(passage_id, {})
+        out: dict[str, Any] = {"document_id": doc_id, "title": base.get("title", "")}
+        out.update({key: value for key, value in base.items() if key != "title"})
+        if self.live is not None:
+            title, metadata = self.live.info(doc_id)
+            if title is not None:
+                out["title"] = title
+            out.update(metadata)
+        return out
+
+    def search(
+        self,
+        query: str,
+        mode: str = "hybrid",
+        k: int = 10,
+        offset: int = 0,
+        filters: Mapping[str, Any] | None = None,
+        highlights: bool = True,
+    ) -> dict[str, Any]:
+        """Ranked passages ``offset .. offset + k`` with fields and snippets.
+
+        ``filters`` keep results whose fields match (see
+        :func:`neuralsearch.api.results.matches`). They apply to the top
+        ``MAX_WINDOW`` candidates of the ranking, so a filter that matches
+        very few documents can return fewer than ``k``; ``candidates`` says
+        how many were read.
+        """
+        if offset < 0 or k < 1:
+            raise ValueError("k must be at least 1 and offset at least 0")
+        if offset + k > MAX_WINDOW:
+            raise ValueError(f"offset + k must be at most {MAX_WINDOW}")
+        if filters:
+            check_filters(filters)
         retriever = self._retriever(mode)
+        # One more than the page, so we know whether another page exists.
+        depth = min(MAX_WINDOW, max(4 * (offset + k), 200)) if filters else offset + k + 1
         start = time.perf_counter()
         try:
-            hits = retriever.search(query, k=k)
+            hits = retriever.search(query, k=depth)
         except Exception as exc:
             with self._lock:
                 self._errors[mode] += 1
@@ -115,21 +165,43 @@ class SearchService:
             self._latency_ms[mode] += elapsed_ms
         self._search_seconds.observe(mode, elapsed_ms / 1000.0)
 
-        return {
+        ranked = [(doc_id, score, self.fields(doc_id)) for doc_id, score in hits]
+        if filters:
+            ranked = [row for row in ranked if matches(row[2], filters)]
+        page = ranked[offset : offset + k]
+        more = len(ranked) > offset + k
+        results = []
+        for rank, (doc_id, score, fields) in enumerate(page, start=offset + 1):
+            text = self.texts.get(doc_id, "")
+            item: dict[str, Any] = {
+                "rank": rank,
+                "doc_id": doc_id,
+                "document_id": fields["document_id"],
+                "title": fields["title"],
+                "score": round(float(score), 6),
+                "text": text[:600],
+                "metadata": {
+                    key: value
+                    for key, value in fields.items()
+                    if key not in ("document_id", "title")
+                },
+            }
+            if highlights:
+                item["highlights"] = highlight(text, query)
+            results.append(item)
+        payload: dict[str, Any] = {
             "query": query,
             "mode": mode,
             "k": k,
+            "offset": offset,
+            "next_offset": offset + k if more else None,
             "latency_ms": round(elapsed_ms, 3),
-            "results": [
-                {
-                    "rank": rank,
-                    "doc_id": doc_id,
-                    "score": round(float(score), 6),
-                    "text": self.texts.get(doc_id, "")[:600],
-                }
-                for rank, (doc_id, score) in enumerate(hits, start=1)
-            ],
+            "results": results,
         }
+        if filters:
+            payload["filters"] = dict(filters)
+            payload["candidates"] = len(hits)
+        return payload
 
     def compare(self, query: str, k: int = 5, modes: list[str] | None = None) -> dict[str, Any]:
         """Run several modes on one query for the side-by-side demo view."""

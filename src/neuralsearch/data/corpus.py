@@ -226,6 +226,10 @@ def load_documents(
                 )
             corpus[doc_id] = {"title": document.title, "text": piece}
             sources[doc_id] = document.source
+            if document.source != str(source):
+                # Folder corpora: the file, relative to the folder, so a client
+                # can filter on it ("source": "policies/refunds.md").
+                corpus[doc_id]["source"] = _relative(document.source, source)
     if not corpus:
         raise CorpusError(f"{source}: no documents with text were found")
 
@@ -245,6 +249,13 @@ def load_documents(
             "passages": str(len(corpus)),
         },
     )
+
+
+def _relative(path: str, root: Path) -> str:
+    try:
+        return Path(path).relative_to(root).as_posix()
+    except ValueError:
+        return Path(path).name
 
 
 def _slug(value: str) -> str:

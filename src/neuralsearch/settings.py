@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 #: Modes the API can serve (kept here so this module imports nothing heavy).
-MODES = ("bm25", "dense", "hybrid", "rerank", "graph")
+MODES = ("bm25", "dense", "hybrid", "rerank", "graph", "router", "splade")
 #: Dense indexes the API can build; a test checks this against the registry.
 DENSE_INDEXES = ("auto", "flat", "own-hnsw", "hnswlib", "faiss-flat", "faiss-hnsw")
 DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
@@ -232,6 +232,13 @@ SETTINGS: tuple[Setting, ...] = (
     ),
     _s("METRICS_PUBLIC", "", "bool", "1 leaves /metrics open when keys are on", "access"),
     # --- running
+    _s(
+        "SPLADE",
+        "",
+        "bool",
+        "1 adds the splade mode (needs torch; downloads a 440 MB model; start-up corpus only)",
+        "models",
+    ),
     _s("LAZY_START", "", "bool", "1 builds the indexes on the first request", "running"),
     _s(
         "LOG_FORMAT",

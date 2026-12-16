@@ -55,6 +55,7 @@
   .doc { font-size: 12px; color: var(--muted); }
   .score { font-size: 11px; color: var(--good); margin-left: 6px; }
   .text { font-size: 13px; margin-top: 2px; color: #cfd8e3; }
+  .text mark { background: #3b4f1f; color: #e8f5c8; border-radius: 2px; padding: 0 1px; }
   .snippet { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
   .path { font-size: 12px; color: var(--warn); margin-top: 6px; word-break: break-word; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
@@ -141,6 +142,19 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const statusEl = $('status');
+
+// The best highlighted snippet, with matched words in <mark>; plain text otherwise.
+function snippetHtml(r) {
+  const h = (r.highlights || [])[0];
+  if (!h) return escapeHtml(r.text || '');
+  let out = h.start > 0 ? '… ' : '';
+  let at = 0;
+  for (const [a, b] of h.spans) {
+    out += escapeHtml(h.text.slice(at, a)) + '<mark>' + escapeHtml(h.text.slice(a, b)) + '</mark>';
+    at = b;
+  }
+  return out + escapeHtml(h.text.slice(at)) + ' …';
+}
 
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g,
@@ -282,8 +296,8 @@ function renderCompare(compare, query) {
     card.className = 'card';
     const hits = payload.results.map(r => `
       <li>
-        <div class="doc">#${r.rank} · ${escapeHtml(r.doc_id)}<span class="score">${r.score.toFixed(4)}</span></div>
-        <div class="text">${escapeHtml(r.text || '')}</div>
+        <div class="doc">#${r.rank} · ${r.title ? `<b>${escapeHtml(r.title)}</b> · ` : ''}${escapeHtml(r.doc_id)}<span class="score">${r.score.toFixed(4)}</span></div>
+        <div class="text">${snippetHtml(r)}</div>
       </li>`).join('');
     card.innerHTML = `<h3>${escapeHtml(mode)}</h3>
       <div class="meta">${payload.latency_ms.toFixed(1)} ms · ${payload.results.length} results</div>
