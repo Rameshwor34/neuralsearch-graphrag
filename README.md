@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-202%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-204%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -727,7 +727,7 @@ dependencies (`.[api,ingest]` plus numpy, scipy, networkx and the test tools), s
 no model, GPU or network download is needed. It also checks that the wheel ships
 the demo UI, and a second job builds the Docker image and smoke-tests it.
 
-With that install the suite collects 213 tests: **202 pass and 11 skip**. The
+With that install the suite collects 215 tests: **204 pass and 11 skip**. The
 skips guard optional parts that CI does not install:
 
 | Skipped | Count | Missing |

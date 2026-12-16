@@ -95,7 +95,9 @@ def build_service(
     dense = runner.dense(kind, **index_kwargs)
     backend = dense.index.stats()["backend"]
     print(f"[api] dense index: {backend} over {len(runner.doc_ids)} passages")
-    hybrid = runner.hybrid()
+    # Fuse the very retrievers served above, so hybrid uses the chosen dense
+    # index and sees documents added at run time.
+    hybrid = runner.hybrid(parts=[bm25, dense])
 
     retrievers: dict[str, Any] = {"bm25": bm25, "dense": dense, "hybrid": hybrid}
 
