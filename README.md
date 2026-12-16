@@ -482,8 +482,9 @@ a weight it helped pick), for RRF and for min-max score fusion (CC).
 | 2Wiki (1k) | 0.7750 | 0.7741 | 0.7789 | 0.7784 | **0.7830** | 0.7 |
 | MuSiQue (1k) | 0.5554 | 0.5735 | 0.5796 | 0.5946 | **0.5983** | 0.6 |
 
-Weighted fusion closes the FiQA gap (0.3504 → 0.4139, above dense) and beats dense on every
-multi-hop set, significantly (Holm p ≤ 0.0006; +4.3 points on MuSiQue). The
+Weighted fusion closes the FiQA gap (0.3504 → 0.4139, +1.05 points over dense, Holm p 0.015)
+and beats dense on every multi-hop set, significantly (Holm p ≤ 0.0006; +4.3 points on MuSiQue).
+On SciFact and NFCorpus the differences are within noise. The
 picked weight sits between 0.6 and 0.8 everywhere, so the service now fuses with CC at a fixed
 dense weight of 0.7 (`NEURALSEARCH_HYBRID_FUSION`, `NEURALSEARCH_HYBRID_DENSE_WEIGHT`). The
 benchmark tables above keep their `hybrid-rrf` rows, which are equal-weight RRF. Run ids and
