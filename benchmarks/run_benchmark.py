@@ -101,7 +101,13 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
                 runner.run(graph, label)
             if args.title_links:
                 label = "graph-hybrid-ppr-tl"
-                runner.run(runner.graph(runner.hybrid(), label=label, title_links=True), label)
+                linked = runner.graph(runner.hybrid(), label=label, title_links=True)
+                runner.run(linked, label)
+                if "rerank" in args.modes:
+                    label = "graph-hybrid-ppr-tl-rerank"
+                    if args.rerank_model:
+                        label += "-" + args.rerank_model.split("/")[-1]
+                    runner.run(runner.rerank(linked, depth=args.rerank_depth, label=label), label)
         except Exception as exc:  # graph build is the most fragile stage
             print(f"  graph mode failed: {exc}")
 
