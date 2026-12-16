@@ -34,6 +34,8 @@ from neuralsearch.retrieval import Retriever, RunOutcome, evaluate_retriever, sa
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_ENCODER = "bge-small-en-v1.5"
+
 
 class BenchmarkRunner:
     """Holds the dataset and the lazy caches used by all configurations."""
@@ -41,7 +43,7 @@ class BenchmarkRunner:
     def __init__(
         self,
         dataset: str | BEIRDataset,
-        model: str = "bge-small-en-v1.5",
+        model: str = DEFAULT_ENCODER,
         device: str = "auto",
         limit_queries: int | None = None,
         max_docs: int | None = None,
@@ -144,6 +146,9 @@ class BenchmarkRunner:
         dense retriever are built. The API passes the ones it already serves,
         so the hybrid mode shares their index (and sees documents added later).
         """
+        if label == "hybrid-rrf" and self.model != DEFAULT_ENCODER:
+            # Records are saved by config name; keep each encoder's hybrid row.
+            label = f"hybrid-rrf-{self.model}"
         return HybridRetriever(
             list(parts) if parts is not None else [self.bm25(), self.dense("flat")],
             k_rrf=k_rrf,
