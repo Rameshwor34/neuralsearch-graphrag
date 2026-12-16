@@ -405,49 +405,65 @@ Run workflow** with datasets `fiqa`, or locally:
 python benchmarks/run_benchmark.py --datasets fiqa --modes bm25,dense,hybrid,rerank --skip-graph
 ```
 
-### Multi-hop: HotpotQA subset
+### Multi-hop: HotpotQA, 2Wiki and MuSiQue (HippoRAG 2 sets)
 
-2,477 passages, 250 questions, 500 gold paragraphs. Supporting-fact recall (SF)
-is the share of gold paragraphs in the top k: the question is not "is the answer
-ranked first" but "did we find both facts".
+The 1,000-question sets and full corpora released with
+[HippoRAG 2](https://arxiv.org/abs/2502.14802) (9,811 / 6,119 / 11,654 passages), prepared by
+[`scripts/prepare_multihop.py`](scripts/prepare_multihop.py) from a pinned Hub revision; every
+gold passage matched. Same questions and corpora as the paper, so our numbers sit next to
+theirs. Recall@5 is the paper's headline metric.
 
-| Config | SF@2 | SF@5 | SF@10 | nDCG@10 | Recall@100 | p95 (ms) |
-|---|---:|---:|---:|---:|---:|---:|
-| bm25 | 0.550 | 0.694 | 0.854 | 0.7393 | 0.9680 | 2.7 |
-| hybrid-rrf | **0.626** | **0.842** | 0.932 | 0.8259 | 0.9880 | 118.3 |
-| graph-hybrid-ppr | **0.626** | 0.838 | 0.934 | **0.8273** | **0.9960** | 138.5 |
+| Recall@5 (%) | HotpotQA | 2Wiki | MuSiQue |
+|---|---:|---:|---:|
+| BM25, published | 74.8 | 65.3 | 43.5 |
+| BM25, ours | 71.2 | 67.7 | 43.2 |
+| dense `bge-small-en-v1.5`, ours | **85.9** | 70.8 | 50.6 |
+| hybrid-rrf, ours | 85.3 | 70.8 | **52.4** |
+| graph-hybrid-ppr + title links, ours | 85.3 | **71.2** | 52.3 |
+| NV-Embed-v2 (7B), published | 94.5 | 76.5 | 69.7 |
+| HippoRAG 2 (7B embedder + Llama-3.3-70B graph), published | 96.3 | 90.4 | 74.7 |
 
-Hybrid is the big step on two-hop questions (+7.6 points SF@2 over BM25). Graph
-traversal adds 0.2 points at SF@10 (0.934 vs 0.932) and 0.8 points of Recall@100
-(0.9960 vs 0.9880): it mostly adds candidates at depth, not at the top. That is
-the honest result on a corpus this small.
+Our BM25 lands within 3.6 points of the published BM25, which checks the data. A 33M-parameter
+encoder on a CPU is 10 to 20 points behind 7B systems at the top five.
 
-### Query-type routing
+The graph earns its keep deeper down. Linking each passage to the entity that names it (its
+title) costs no model and no LLM:
 
-[`RouterRetriever`](src/neuralsearch/hybrid/router.py) searches hybrid once and
-calls graph expansion only when the top-2 hybrid scores are within 2 % of the top
-score. The three modes ran interleaved on the same queries in one run per
-dataset ([`query_routing.json`](results/query_routing.json)):
+| Recall@100 (%) | HotpotQA | 2Wiki | MuSiQue | p95 (ms) |
+|---|---:|---:|---:|---:|
+| hybrid-rrf | 97.8 | 82.1 | 81.1 | ~125 |
+| graph-hybrid-ppr | 99.1 | 90.5 | 87.8 | ~150–190 |
+| graph-hybrid-ppr + title links | **99.5** | **98.0** | **88.9** | ~150–190 |
 
-| Dataset | Config | nDCG@10 | Recall@100 | mean (ms) | p95 (ms) | graph routed |
-|---|---|---:|---:|---:|---:|---:|
-| SciFact | hybrid-rrf | 0.7009 | 0.9617 | 214.0 | 455.4 | 0.00 % |
-| SciFact | graph-hybrid-ppr | 0.7028 | 0.9617 | 406.8 | 722.0 | 100.00 % |
-| SciFact | router-relative-margin | **0.7048** | 0.9617 | 283.2 | 625.0 | 34.67 % |
-| HotpotQA-mini | hybrid-rrf | 0.8259 | 0.9880 | 153.2 | 330.3 | 0.00 % |
-| HotpotQA-mini | graph-hybrid-ppr | 0.8273 | **0.9960** | 261.5 | 400.0 | 100.00 % |
-| HotpotQA-mini | router-relative-margin | **0.8294** | 0.9920 | 205.5 | 379.7 | 49.60 % |
-
-The router beats both fixed modes on nDCG@10 while cutting the graph work to
-about a third of SciFact queries and half of HotpotQA queries; the latency
-numbers are only comparable within this run. Thresholds from 0.002 to 0.05 all
-beat always-graph nDCG@10 on both sets. The gains are small and these are proxy
-sets for single-hop and multi-hop, so the router ships as a module, not as a
-default API mode.
+At nDCG@10 graph and hybrid differ by at most 0.2 points on any set (ties under a paired
+randomisation test where measured). Full tables, significance and run ids:
+[`results/multihop/RUN_2026-12-16.md`](results/multihop/RUN_2026-12-16.md).
 
 ```bash
-python benchmarks/evaluate_routing.py --datasets scifact,hotpotqa-mini --margin-threshold 0.02
+python scripts/prepare_multihop.py --sets hotpotqa,2wikimultihopqa,musique --limit 1000
+python benchmarks/run_benchmark.py --datasets hotpotqa-1k,2wiki-1k,musique-1k \
+    --modes bm25,dense,hybrid,graph --skip-ann --title-links
 ```
+
+### Query routing
+
+[`RouterRetriever`](src/neuralsearch/hybrid/router.py) calls graph expansion only when the top
+hybrid scores are close, and
+[`LearnedRouterRetriever`](src/neuralsearch/hybrid/learned_router.py) predicts the graph's gain
+from query features or from cheap post-retrieval features (score margins, how well the top
+passages link in the graph). [`benchmarks/router_study.py`](benchmarks/router_study.py) tests
+them with 5-fold cross-validation on the 1k sets.
+
+| nDCG@10 | always-hybrid | always-graph | perfect router (graph share) | best learned router |
+|---|---:|---:|---:|---:|
+| HotpotQA | 0.8454 | 0.8432 | 0.8494 (7 %) | 0.8454 |
+| 2Wiki | 0.7741 | 0.7742 | 0.7774 (4 %) | 0.7741 |
+| MuSiQue | 0.5735 | 0.5734 | 0.5782 (9 %) | 0.5731 |
+
+No router differs from always-hybrid (Holm p > 0.05). Even a perfect router gains at most half a
+point, because the graph rarely changes the top ten. An earlier 250-question run showed the
+margin router ahead by 0.2 to 0.4 points; at 1,000 questions with significance tests that gain
+is gone, and the router stays an opt-in module.
 
 ### Answers: citation precision on SciFact
 
@@ -782,7 +798,7 @@ Strings match without regard to case, a list means any of its values, and a
 field a result does not have never matches. Filters apply to the top 1000
 candidates of the ranking (`candidates` in the response says how many were
 read). `router` runs graph expansion only when the top hybrid scores nearly tie
-(see [Query-type routing](#query-type-routing)); `splade` loads only with
+(see [Query routing](#query-routing)); `splade` loads only with
 `NEURALSEARCH_SPLADE=1`.
 
 Under load the service batches query encoding (concurrent requests share one
@@ -935,7 +951,10 @@ kept:
 |:---:|---|---|
 | ✅ | Parallel C++ HNSW build | 11.7 s → 1.02 s (hnswlib 0.65 s), recall kept by level-ordered inserts |
 | ✅ | Entity extractor selection (`--graph-extractor`) | `en_core_web_sm` measured; the blank extractor stays the default |
-| ✅ | Query-type routing | beats hybrid and always-graph on nDCG@10 on both sets |
+| ➖ | Query-type routing | ahead on two small sets; on the 1,000-question sets no router beats always-hybrid (see [Query routing](#query-routing)) |
+| ✅ | HippoRAG 2 multi-hop sets | 3 × 1,000 questions with full corpora; BM25 within 3.6 points of the published numbers |
+| ✅ | Title links in the graph | 2Wiki Recall@100 82.1 → 98.0 with no model; top-5 unchanged |
+| ✅ | Significance tests | paired bootstrap and randomisation tests, Holm-corrected, in every report table |
 | ✅ | SPLADE learned sparse retrieval | best point estimate on SciFact as an RRF member |
 | ➖ | Snowball stemming for coverage | measured and **not shipped**: it lowers citation precision |
 
