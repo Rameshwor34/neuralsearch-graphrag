@@ -43,6 +43,30 @@ To serve your own documents, put them in `./corpus` next to
 `./corpus:/app/corpus:ro` volume. A bad corpus (unreadable file, row without
 text, duplicate ids) makes the first request return 503 with the reason.
 
+### Access control
+
+The API is open until you set keys. For anything reachable from outside your
+machine, set at least `NEURALSEARCH_API_KEYS` (or mount a key file and point
+`NEURALSEARCH_API_KEYS_FILE` at it) and a rate limit:
+
+```yaml
+    environment:
+      NEURALSEARCH_API_KEYS_FILE: /run/secrets/neuralsearch_keys
+      NEURALSEARCH_RATE_LIMIT: 60/minute
+      NEURALSEARCH_CORS_ORIGINS: https://shop.example.com
+```
+
+Clients send `X-API-Key: <key>` or `Authorization: Bearer <key>`. `/health` and
+the demo page stay open; the page asks for a key the first time the API answers
+401 and keeps it in that browser only. Keys are compared in constant time and
+appear in metrics and logs only as a short hash.
+
+Search, answer, compare, explain and communities calls run at most
+`NEURALSEARCH_MAX_CONCURRENCY` at a time (default 4). A call that waits longer
+than `NEURALSEARCH_REQUEST_TIMEOUT_S` (default 30) for a slot gets 503 with
+`Retry-After`, and one that runs longer gets 504. The limits and the rate limit
+are per uvicorn worker, so with `--workers 4` the totals are four times higher.
+
 Optional environment variables:
 
 | Variable | Effect |
@@ -54,6 +78,11 @@ Optional environment variables:
 | `NEURALSEARCH_MODEL` | encoder name (`bge-small-en-v1.5`) |
 | `NEURALSEARCH_DEVICE` | `auto`, `cpu` or `cuda` |
 | `NEURALSEARCH_LLM` | `ollama` turns on grounded prose answers; unset means extractive |
+| `NEURALSEARCH_API_KEYS` / `NEURALSEARCH_API_KEYS_FILE` | API keys (comma-separated, or one per line in a file) |
+| `NEURALSEARCH_RATE_LIMIT` | requests per key, for example `60/minute` |
+| `NEURALSEARCH_CORS_ORIGINS` | browser origins allowed to call the API |
+| `NEURALSEARCH_MAX_CONCURRENCY` / `NEURALSEARCH_REQUEST_TIMEOUT_S` | parallel heavy calls (4) and per-call time limit in seconds (30) |
+| `NEURALSEARCH_METRICS_PUBLIC` | `1` keeps `/metrics` open for a scraper when keys are on |
 
 ## 2. Render
 

@@ -13,6 +13,9 @@ services:
       # (a folder of .txt/.md/.pdf files, or a .jsonl/.csv export) and uncomment
       # this line and the ./corpus volume below.
       # NEURALSEARCH_CORPUS: /app/corpus
+      # Before exposing the port beyond this machine, require keys and limit load:
+      # NEURALSEARCH_API_KEYS: change-me
+      # NEURALSEARCH_RATE_LIMIT: 60/minute
     volumes:
       # Keep the downloaded data, embeddings and models between restarts.
       # Named volumes, not host folders: Docker creates them owned by the

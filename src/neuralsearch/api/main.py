@@ -7,10 +7,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
+from neuralsearch.api.security import Guard, SecuritySettings
 from neuralsearch.api.service import MODES, SearchService
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -26,7 +28,7 @@ class SearchRequest(BaseModel):
 class CompareRequest(BaseModel):
     query: str = Field(min_length=1, max_length=1000)
     k: int = Field(default=5, ge=1, le=50)
-    modes: list[str] | None = None
+    modes: list[str] | None = Field(default=None, max_length=len(MODES))
 
 
 class AnswerRequest(BaseModel):
@@ -35,10 +37,19 @@ class AnswerRequest(BaseModel):
     k: int = Field(default=20, ge=1, le=100)
 
 
-def create_app(service: SearchService | None = None, bootstrap: bool = True) -> FastAPI:
-    """Build the app. Pass ``service`` to inject a stub (used by the tests)."""
+def create_app(
+    service: SearchService | None = None,
+    bootstrap: bool = True,
+    security: SecuritySettings | None = None,
+) -> FastAPI:
+    """Build the app.
+
+    Pass ``service`` to inject a stub and ``security`` to override the
+    environment's access settings (both used by the tests).
+    """
 
     state: dict[str, Any] = {"service": service}
+    guard = Guard(security)
 
     def get_service() -> SearchService:
         service = state["service"]
@@ -73,52 +84,86 @@ def create_app(service: SearchService | None = None, bootstrap: bool = True) -> 
         lifespan=lifespan,
     )
     app.state.get_service = get_service
+    app.state.guard = guard
+    if guard.settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(guard.settings.cors_origins),
+            allow_methods=["GET", "POST"],
+            allow_headers=["Content-Type", "Authorization", "X-API-Key"],
+            max_age=600,
+        )
 
     @app.get("/health")
     def health() -> dict[str, Any]:
+        auth = {"auth": "api-key" if guard.settings.auth_enabled else "none"}
         if state["service"] is None:
-            return {"status": "cold", "modes": []}
-        return {"status": "ok", **state["service"].snapshot()}
+            return {"status": "cold", "modes": [], **auth}
+        return {"status": "ok", **state["service"].snapshot(), **auth}
 
-    @app.get("/modes")
-    def modes() -> dict[str, list[str]]:
-        return {"available": list(MODES), "loaded": get_service().modes}
+    # Every route below needs an API key when keys are configured, counts against
+    # the caller's rate limit, and runs its blocking work through the guard's
+    # concurrency and time limits.
+    protected = APIRouter(dependencies=[Depends(guard)])
 
-    @app.post("/search")
-    def search(request: SearchRequest) -> dict[str, Any]:
-        service = get_service()
+    @protected.get("/modes")
+    async def modes() -> dict[str, list[str]]:
+        service = await guard.run(get_service)
+        return {"available": list(MODES), "loaded": service.modes}
+
+    @protected.post("/search")
+    async def search(request: SearchRequest) -> dict[str, Any]:
+        def work() -> dict[str, Any]:
+            return get_service().search(request.query, mode=request.mode, k=request.k)
+
         try:
-            return service.search(request.query, mode=request.mode, k=request.k)
+            return await guard.run(work)
         except KeyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.post("/compare")
-    def compare(request: CompareRequest) -> dict[str, Any]:
-        return get_service().compare(request.query, k=request.k, modes=request.modes)
+    @protected.post("/compare")
+    async def compare(request: CompareRequest) -> dict[str, Any]:
+        def work() -> dict[str, Any]:
+            return get_service().compare(request.query, k=request.k, modes=request.modes)
 
-    @app.get("/explain")
-    def explain(
-        query: str = Query(min_length=1),
-        doc_id: str | None = None,
+        try:
+            return await guard.run(work)
+        except KeyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @protected.get("/explain")
+    async def explain(
+        query: str = Query(min_length=1, max_length=1000),
+        doc_id: str | None = Query(default=None, max_length=512),
         k: int = Query(default=10, ge=1, le=50),
     ) -> dict[str, Any]:
-        return get_service().explain(query, doc_id=doc_id, k=k)
+        return await guard.run(lambda: get_service().explain(query, doc_id=doc_id, k=k))
 
-    @app.post("/answer")
-    def answer(request: AnswerRequest) -> dict[str, Any]:
-        try:
+    @protected.post("/answer")
+    async def answer(request: AnswerRequest) -> dict[str, Any]:
+        def work() -> dict[str, Any]:
             return get_service().answer(request.query, mode=request.mode, k=request.k)
+
+        try:
+            return await guard.run(work)
         except KeyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.get("/communities")
-    def communities(limit: int = Query(default=10, ge=1, le=20)) -> dict[str, Any]:
+    @protected.get("/communities")
+    async def communities(limit: int = Query(default=10, ge=1, le=20)) -> dict[str, Any]:
         try:
-            return {"communities": get_service().communities(limit=limit)}
+            found = await guard.run(lambda: get_service().communities(limit=limit))
         except KeyError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return {"communities": found}
 
-    @app.get("/metrics", response_class=PlainTextResponse)
+    app.include_router(protected)
+
+    @app.get(
+        "/metrics",
+        response_class=PlainTextResponse,
+        dependencies=[Depends(guard.metrics_access)],
+    )
     def metrics() -> str:
         return get_service().prometheus()
 
