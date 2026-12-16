@@ -362,21 +362,35 @@ python benchmarks/evaluate_splade.py --datasets scifact \
 
 ### FiQA
 
-BEIR FiQA: 57,638 documents, 648 test queries.
+BEIR FiQA: 57,638 documents, 648 test queries. Measured on 2026-12-16 by the
+[benchmark workflow](.github/workflows/benchmark.yml) on a GitHub-hosted runner
+(4-core Intel Xeon Platinum 8573C, no GPU), [run 49813037854](https://github.com/Rameshwor34/neuralsearch-graphrag/actions/runs/49813037854). The
+full log excerpt is in [`results/fiqa/RUN_2026-12-16.md`](results/fiqa/RUN_2026-12-16.md).
 
 | Config | nDCG@10 | Recall@100 | MRR@10 | p95 (ms) | Index (MB) |
 |---|---:|---:|---:|---:|---:|
-| bm25 | 0.2322 | 0.4930 | 0.2872 | 15.6 | 82.9 |
-| dense-bge-small-* | not run | — | — | — | — |
-| hybrid-rrf | not run | — | — | — | — |
+| bm25 | 0.2321 | 0.4938 | 0.2865 | 3.0 | 83.0 |
+| dense-bge-small-flat | **0.4035** | **0.6963** | **0.4879** | 139.3 | 88.5 |
+| dense-bge-small-hnswlib | 0.4017 | 0.6861 | 0.4871 | 20.3 | 103.3 |
+| dense-bge-small-own-hnsw (C++) | 0.4024 | 0.6939 | 0.4866 | 21.4 | 123.4 |
+| hybrid-rrf | 0.3504 | 0.6828 | 0.4246 | 138.8 | — |
+| hybrid-rrf-rerank | 0.3744 | 0.6209 | 0.4447 | 2530.0 | — |
 
-The dense rows are missing, not hidden: encoding 57,638 documents ran at 2.7
-documents/s on this CPU (about 6 hours), so the run was stopped. The BM25 row is
-real and matches the published BEIR baseline (~0.236 nDCG@10). The script is the
-same one that produced SciFact; on a GPU it is a few minutes:
+On FiQA, **dense retrieval alone is best**. BM25 is far weaker here than on
+SciFact (0.23 against 0.40), and plain RRF gives it equal weight, so hybrid
+loses 5.3 points of nDCG@10 to dense. The MS MARCO cross-encoder wins back 2.4
+of those points over hybrid but still sits below dense, at 2.5 s p95 per query
+on CPU. As on SciFact, neither fusion nor reranking beats dense alone. The
+own C++ HNSW keeps 99.7 % of the flat nDCG@10 at about a sixth of its p95,
+and slightly beats hnswlib on recall at the default `ef`.
+
+Encoding the corpus took about 43 minutes on the runner's 4 cores. The earlier
+laptop BM25 run (0.2322 nDCG@10) agrees with this one, and both match the
+published BEIR baseline (~0.236). To rerun it, open **Actions → Benchmark →
+Run workflow** with datasets `fiqa`, or locally:
 
 ```bash
-python benchmarks/run_benchmark.py --datasets fiqa --modes bm25,dense,hybrid
+python benchmarks/run_benchmark.py --datasets fiqa --modes bm25,dense,hybrid,rerank --skip-graph
 ```
 
 ### Multi-hop: HotpotQA subset
@@ -893,7 +907,7 @@ With the `dev`, `graph`, `splade` and `ui` extras installed they run too. What e
 
 | | Milestone | Outcome |
 |:---:|---|---|
-| ✅ | **M1** BM25 (own) and dense baselines on SciFact and FiQA | SciFact complete; FiQA BM25 only (dense blocked by CPU throughput) |
+| ✅ | **M1** BM25 (own) and dense baselines on SciFact and FiQA | both complete; FiQA dense, hybrid and rerank measured on a GitHub runner on 2026-12-16 |
 | ✅ | **M2** Hybrid RRF and cross-encoder rerank, ablation table | measured; the reranker loses nDCG on SciFact, reported as a negative result |
 | ✅ | **M3** Own HNSW (Python, then C++) vs hnswlib | the C++ core is faster than hnswlib at equal recall |
 | ✅ | **M4** GraphRAG: entities, communities, multi-hop on HotpotQA | small gains at depth, reported as measured |
@@ -921,7 +935,7 @@ What is still open and what blocks it. Details are in
 |---|---|---|
 | Incremental ingestion | mostly done | the documents API adds, replaces and deletes at run time; BM25, vectors and the graph change in place and changes survive restarts. The graph keeps edge weights from build time for passages that were already there |
 | Answer faithfulness | blocked on data | a reference question/answer set or a fixed-judge protocol |
-| FiQA dense and hybrid | blocked on hardware | about 6 hours of CPU encoding, minutes on a GPU with the same script |
+| Fusion weights | open | hybrid loses to dense on FiQA (0.3504 against 0.4035); a weighted RRF tuned on a held-out split, checked on SciFact and FiQA |
 | Graph on FiQA | measured, not worth it yet | a faster or better extractor (`en_core_web_sm` would take about 1.9 hours for +0.001 nDCG) |
 | HNSW thread sweep | open | a synthetic rerun on an idle machine; real SciFact vectors already favour all 20 threads |
 | Late interaction and a larger corpus | idea | a ColBERT-style fusion member; an MS MARCO passage subset behind the same interface |
