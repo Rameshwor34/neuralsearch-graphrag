@@ -505,10 +505,11 @@ the multi-hop sets. Same runner type (4 CPU cores, no GPU); p95 includes encodin
 | [`bge-base-en-v1.5`](https://huggingface.co/BAAI/bge-base-en-v1.5) | 110M | 0.7404 | 0.3756 | **0.8756** | 0.7745 | **0.5961** | ~150 |
 | [`e5-base-v2`](https://huggingface.co/intfloat/e5-base-v2) | 110M | 0.7194 | 0.3560 | 0.8691 | **0.7765** | 0.5247 | ~167 |
 | [`bge-large-en-v1.5`](https://huggingface.co/BAAI/bge-large-en-v1.5) | 335M | **0.7463** | **0.3838** | — | — | — | ~353 |
+| [`e5-large-v2`](https://huggingface.co/intfloat/e5-large-v2) | 335M | 0.7222 | 0.3744 | — | — | — | ~410 |
 
 `bge-base` is the best trade on CPU: +2.8 to +4.1 nDCG@10 points over the default on SciFact,
 NFCorpus and MuSiQue at about the same query latency on this runner. `bge-large` adds under one
-more point at more than twice the latency. Equal-weight RRF hybrid falls below dense alone on
+more point at more than twice the latency, and `e5-large` trails `bge-base` at almost three times. Equal-weight RRF hybrid falls below dense alone on
 HotpotQA and 2Wiki with every encoder, and on all five sets with `bge-base`, which is why the
 service now uses [weighted fusion](#fusion-weights). Choose an encoder with
 `--model` in the benchmarks or `NEURALSEARCH_MODEL` in the service.
@@ -1004,7 +1005,7 @@ kept:
 | ➖ | Query-type routing | ahead on two small sets; on the 1,000-question sets no router beats always-hybrid (see [Query routing](#query-routing)) |
 | ✅ | HippoRAG 2 multi-hop sets | 3 × 1,000 questions with full corpora; BM25 within 3.6 points of the published numbers |
 | ✅ | Title links in the graph | 2Wiki Recall@100 82.1 → 98.0 with no model; top-5 unchanged |
-| ✅ | More encoders | `bge-base`, `bge-large`, `e5-base` measured on up to five sets (see [Encoders](#encoders)) |
+| ✅ | More encoders | `bge-base`, `bge-large`, `e5-base`, `e5-large` measured on up to five sets (see [Encoders](#encoders)) |
 | ✅ | Weighted fusion | cross-validated dense weight 0.6–0.8 on six sets; FiQA 0.3504 → 0.4139 (dense 0.4035); now the served default (see [Fusion weights](#fusion-weights)) |
 | ✅ | Significance tests | paired bootstrap and randomisation tests, Holm-corrected, in every report table |
 | ✅ | SPLADE learned sparse retrieval | best point estimate on SciFact as an RRF member |
