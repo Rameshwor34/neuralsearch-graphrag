@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
+from neuralsearch.api.observability import HttpMetrics, RequestContext, configure_logging
 from neuralsearch.api.security import Guard, SecuritySettings
 from neuralsearch.api.service import MODES, SearchService
 from neuralsearch.api.store import MAX_TEXT_CHARS, DocumentError, NewDocument
@@ -156,10 +157,13 @@ def create_app(
 
     holder = ServiceHolder(service, builder or (_default_builder if bootstrap else None))
     guard = Guard(security)
+    http_metrics = HttpMetrics()
     get_service = holder.get
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if bootstrap:  # the served app; tests that inject a service keep pytest's logging
+            configure_logging()
         if os.environ.get("NEURALSEARCH_LAZY_START", "").strip() not in {"1", "true"}:
             holder.start()
         yield
@@ -173,6 +177,7 @@ def create_app(
     app.state.get_service = get_service
     app.state.service_holder = holder
     app.state.guard = guard
+    app.state.http_metrics = http_metrics
     if guard.settings.cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -181,6 +186,9 @@ def create_app(
             allow_headers=["Content-Type", "Authorization", "X-API-Key"],
             max_age=600,
         )
+    # Added last, so it is outermost: every response, including 401/429/503 and
+    # CORS preflights, gets a request id, an access log line and a metrics sample.
+    app.add_middleware(RequestContext, metrics=http_metrics)
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -308,7 +316,24 @@ def create_app(
         dependencies=[Depends(guard.metrics_access)],
     )
     def metrics() -> str:
-        return get_service().prometheus()
+        """HTTP metrics always; search metrics once the service is ready.
+
+        Never a 503: a scrape during start-up still shows the build state, so
+        an alert can tell "starting" from "down".
+        """
+        lines = http_metrics.render()
+        lines += [
+            "# HELP neuralsearch_service_state 1 for the service's current build state.",
+            "# TYPE neuralsearch_service_state gauge",
+        ]
+        for state in ("starting", "ready", "failed"):
+            lines.append(
+                f'neuralsearch_service_state{{state="{state}"}} {int(holder.status == state)}'
+            )
+        text = "\n".join(lines) + "\n"
+        if holder.status == "ready" and holder.service is not None:
+            text += holder.service.prometheus()
+        return text
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:

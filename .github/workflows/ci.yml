@@ -123,6 +123,22 @@ jobs:
             -d '{"query": "toaster guarantee", "mode": "bm25", "k": 3}' | tee gone.json
           python3 -c "import json; hits = json.load(open('gone.json'))['results']; assert all(h['doc_id'] != 'toaster' for h in hits), hits"
 
+      - name: Request ids, JSON logs and metrics
+        run: |
+          curl -fsS -D headers.txt -o /dev/null -H 'X-Request-ID: ci-trace-1' \
+            -X POST http://127.0.0.1:8001/search -H 'Content-Type: application/json' \
+            -d '{"query": "refunds", "mode": "bm25", "k": 1}'
+          grep -qi '^x-request-id: ci-trace-1' headers.txt
+          docker logs ns-corpus 2>&1 | grep '"request_id": "ci-trace-1"' | tee access.log
+          python3 -c "import json; line = json.loads(open('access.log').readline()); assert line['route'] == '/search' and line['status'] == 200, line"
+          curl -fsS http://127.0.0.1:8001/metrics | tee metrics.txt | head -40
+          grep -q 'neuralsearch_service_state{state="ready"} 1' metrics.txt
+          for mode in bm25 dense hybrid; do
+            grep -q "neuralsearch_mode_up{mode=\"$mode\"} 1" metrics.txt
+          done
+          grep -q 'neuralsearch_search_duration_seconds_bucket{mode="bm25"' metrics.txt
+          grep -q 'neuralsearch_http_request_duration_seconds_count{route="/search"}' metrics.txt
+
       - name: Container logs
         if: failure()
         run: |

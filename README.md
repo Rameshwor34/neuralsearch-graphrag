@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-204%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-230%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -681,10 +681,18 @@ any API key may; with no keys at all writes are refused unless
 | `POST /documents` | add documents, or replace those whose id exists (needs a key that may write) |
 | `GET /documents/{id}` | a document's passages and metadata |
 | `DELETE /documents/{id}` | delete a document and all its passages (needs a key that may write) |
-| `GET /health` | `ok`, `starting` or `failed`, uptime, counters, loaded modes, corpus name |
+| `GET /health` | `ok`, `starting` or `failed`, uptime, counters, loaded modes, modes that failed to load and why, corpus name |
 | `GET /health/live` | 200 while the process runs (liveness probe) |
 | `GET /health/ready` | 200 once every index is built, 503 while starting or after a failed build (readiness probe) |
-| `GET /metrics` | Prometheus text exposition |
+| `GET /metrics` | Prometheus text exposition: requests and latency histograms per route and per mode, errors per mode, which modes are up, build state |
+
+Every response carries an `X-Request-ID` header (the caller's own, when it is a
+safe token, or a new one), and every log line written for that request
+carries the same id, so a support ticket can quote it. Each mode loads on its
+own: a mode listed in `NEURALSEARCH_REQUIRED_MODES` that fails stops the start
+with the reason in `/health/ready`, and any other mode that fails is switched
+off, logged as an error and shown in `/health` and as
+`neuralsearch_mode_up{mode="..."} 0`.
 
 Configuration is by environment variable:
 
@@ -710,6 +718,9 @@ Configuration is by environment variable:
 | `NEURALSEARCH_MAX_CONCURRENCY` | `4` | search, answer and explain calls allowed to run at once; the rest wait |
 | `NEURALSEARCH_REQUEST_TIMEOUT_S` | `30` | seconds before a call answers 504 (or 503 if it never got a slot) |
 | `NEURALSEARCH_METRICS_PUBLIC` | empty | `1` leaves `/metrics` open when keys are on |
+| `NEURALSEARCH_REQUIRED_MODES` | `bm25,dense,hybrid` | modes the service refuses to start without; `none` starts with whatever loads |
+| `NEURALSEARCH_LOG_FORMAT` | `text` (`json` in Docker) | `json` writes one JSON object per log line, with the request id |
+| `NEURALSEARCH_LOG_LEVEL` | `INFO` | `DEBUG` also logs health probes and metric scrapes |
 | `NEURALSEARCH_LAZY_START` | empty | `1` builds the indices on the first request instead of at start-up |
 | `NEURALSEARCH_DATA` / `NEURALSEARCH_CACHE` | `data/` / `cache/` | where datasets and embeddings are kept |
 
@@ -727,7 +738,7 @@ dependencies (`.[api,ingest]` plus numpy, scipy, networkx and the test tools), s
 no model, GPU or network download is needed. It also checks that the wheel ships
 the demo UI, and a second job builds the Docker image and smoke-tests it.
 
-With that install the suite collects 215 tests: **204 pass and 11 skip**. The
+With that install the suite collects 241 tests: **230 pass and 11 skip**. The
 skips guard optional parts that CI does not install:
 
 | Skipped | Count | Missing |

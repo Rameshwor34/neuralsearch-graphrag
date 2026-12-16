@@ -6,10 +6,38 @@ disk after the first benchmark run, so a container restart takes seconds.
 
 from __future__ import annotations
 
+import logging
 import os
+from collections.abc import Callable
 from typing import Any
 
-from neuralsearch.api.service import SearchService
+from neuralsearch.api.service import MODES, SearchService
+
+logger = logging.getLogger("neuralsearch.bootstrap")
+
+#: Modes the service refuses to start without. Anything else that fails to
+#: load is switched off, logged at ERROR and reported in /health and /metrics.
+DEFAULT_REQUIRED_MODES = ("bm25", "dense", "hybrid")
+
+
+class StartupError(RuntimeError):
+    """A required search mode could not be loaded."""
+
+
+def required_modes() -> tuple[str, ...]:
+    """``NEURALSEARCH_REQUIRED_MODES``: comma-separated, ``none`` for no requirement."""
+    raw = os.environ.get("NEURALSEARCH_REQUIRED_MODES", "").strip().lower()
+    if not raw:
+        return DEFAULT_REQUIRED_MODES
+    if raw in {"none", "-"}:
+        return ()
+    modes = tuple(dict.fromkeys(m.strip() for m in raw.split(",") if m.strip()))
+    unknown = [m for m in modes if m not in MODES]
+    if unknown:
+        raise ValueError(
+            f"NEURALSEARCH_REQUIRED_MODES has unknown mode(s) {unknown}; known: {', '.join(MODES)}"
+        )
+    return modes
 
 
 def resolve_corpus(dataset: str | None = None) -> Any:
@@ -83,38 +111,84 @@ def build_service(
     include_graph: bool = True,
     include_rerank: bool = True,
 ) -> SearchService:
-    """Load the corpus, encoders and indexes and return a warm service."""
+    """Load the corpus, encoders and indexes and return a warm service.
+
+    Each mode loads on its own. A mode in ``NEURALSEARCH_REQUIRED_MODES``
+    (bm25, dense and hybrid by default) that fails stops the start-up with
+    the reason; any other failure switches that mode off, loudly.
+    """
     from neuralsearch.bench.pipeline import BenchmarkRunner
 
     model = model or os.environ.get("NEURALSEARCH_MODEL", "bge-small-en-v1.5")
     device = device or os.environ.get("NEURALSEARCH_DEVICE", "auto")
+    required = required_modes()
+    if not include_rerank and "rerank" in required:
+        raise StartupError("rerank is required but include_rerank=False")
+    if not include_graph and "graph" in required:
+        raise StartupError("graph is required but include_graph=False")
 
     runner = BenchmarkRunner(resolve_corpus(dataset), model=model, device=device)
-    bm25 = runner.bm25()
-    kind, index_kwargs = dense_index_choice(len(runner.doc_ids))
-    dense = runner.dense(kind, **index_kwargs)
-    backend = dense.index.stats()["backend"]
-    print(f"[api] dense index: {backend} over {len(runner.doc_ids)} passages")
+    retrievers: dict[str, Any] = {}
+    disabled: dict[str, str] = {}
+    first_text = next(iter(runner.text_by_id.values()), "") or "warm up"
+    warm_query = " ".join(first_text.split()[:12])
+
+    def load(mode: str, build: Callable[[], Any], needs: tuple[str, ...] = ()) -> Any:
+        missing = [m for m in needs if m not in retrievers]
+        if missing:
+            reason = f"needs {' and '.join(missing)}, which did not load"
+            if mode in required:
+                raise StartupError(f"required mode {mode} cannot load: {reason}")
+            disabled[mode] = reason
+            logger.error("%s mode disabled: %s", mode, reason)
+            return None
+        try:
+            retriever = build()
+            # One search now, with words from the corpus so every stage has hits
+            # to work on: models that load lazily (the reranker, the query
+            # encoder) then fail here, at start-up, not on a user's request.
+            retriever.search(warm_query, k=1)
+        except Exception as exc:  # model download, missing extra, GPU problems
+            reason = f"{type(exc).__name__}: {exc}"
+            if mode in required:
+                raise StartupError(f"required mode {mode} failed to load: {reason}") from exc
+            disabled[mode] = reason
+            logger.error("%s mode disabled: %s", mode, reason, exc_info=exc)
+            return None
+        retrievers[mode] = retriever
+        return retriever
+
+    bm25 = load("bm25", runner.bm25)
+
+    def build_dense() -> Any:
+        kind, index_kwargs = dense_index_choice(len(runner.doc_ids))
+        dense = runner.dense(kind, **index_kwargs)
+        logger.info(
+            "dense index: %s over %d passages",
+            dense.index.stats()["backend"],
+            len(runner.doc_ids),
+            extra={"fields": {"index": kind, "passages": len(runner.doc_ids)}},
+        )
+        return dense
+
+    dense = load("dense", build_dense)
     # Fuse the very retrievers served above, so hybrid uses the chosen dense
     # index and sees documents added at run time.
-    hybrid = runner.hybrid(parts=[bm25, dense])
-
-    retrievers: dict[str, Any] = {"bm25": bm25, "dense": dense, "hybrid": hybrid}
+    hybrid = load("hybrid", lambda: runner.hybrid(parts=[bm25, dense]), needs=("bm25", "dense"))
+    base_mode = "hybrid" if hybrid is not None else "bm25"
+    base: Any = retrievers.get(base_mode)
 
     if include_rerank:
-        try:
-            retrievers["rerank"] = runner.rerank(hybrid, depth=50)
-        except Exception as exc:  # model download or GPU problems
-            print(f"[api] rerank mode disabled: {exc}")
+        load("rerank", lambda: runner.rerank(base, depth=50), needs=(base_mode,))
 
     graph = None
     if include_graph:
-        try:
-            graph_retriever = runner.graph(hybrid, hops=2)
-            retrievers["graph"] = graph_retriever
+        graph_retriever = load("graph", lambda: runner.graph(base, hops=2), needs=(base_mode,))
+        if graph_retriever is not None:
             graph = graph_retriever.graph_obj
-        except Exception as exc:
-            print(f"[api] graph mode disabled: {exc}")
+
+    if not retrievers:
+        raise StartupError(f"no search mode loaded: {disabled}")
 
     live = make_live_index(runner, bm25=bm25, dense=dense, graph=graph)
     service = SearchService(
@@ -124,11 +198,17 @@ def build_service(
         graph=graph,
         corpus_name=runner.name,
         live=live,
+        disabled_modes=disabled,
     )
     if live is not None and live.store is not None:
         replayed = live.replay()
         if replayed["operations"]:
-            print(f"[api] applied {replayed['operations']} stored document change(s)")
+            logger.info("applied %d stored document change(s)", replayed["operations"])
+    logger.info(
+        "modes loaded: %s",
+        ", ".join(service.modes),
+        extra={"fields": {"modes": service.modes, "disabled": sorted(disabled)}},
+    )
     return service
 
 
@@ -153,6 +233,8 @@ def store_root(corpus_name: str) -> Any:
 
 def make_live_index(runner: Any, bm25: Any, dense: Any, graph: Any) -> Any:
     """Wire the runner's indexes into a LiveIndex (None when writes are off)."""
+    if bm25 is None:
+        return None
     if os.environ.get("NEURALSEARCH_DOCUMENT_API", "on").strip().lower() in {"off", "0"}:
         return None
     from neuralsearch.api.store import DocumentStore, LiveIndex
@@ -171,8 +253,12 @@ def make_live_index(runner: Any, bm25: Any, dense: Any, graph: Any) -> Any:
         bm25=bm25,
         dense=dense,
         graph=graph,
-        encode=lambda texts: runner.encoder().encode_passages(list(texts)),
-        encoder_name=runner.encoder().spec.hf_name,
+        encode=(
+            (lambda texts: runner.encoder().encode_passages(list(texts)))
+            if dense is not None
+            else None
+        ),
+        encoder_name=runner.encoder().spec.hf_name if dense is not None else "",
         chunk=lambda text: chunk_words(text, max_words=max_words, overlap=overlap),
         chunk_signature=f"words:{max_words}/{overlap}",
         store=DocumentStore(root) if root is not None else None,
