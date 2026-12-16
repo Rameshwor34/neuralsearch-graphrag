@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-120%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-134%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -609,6 +609,7 @@ an extra, so you install only what a mode needs:
 | `graph` | networkx, spaCy | GraphRAG, communities, routing |
 | `splade` | torch, transformers | learned sparse retrieval |
 | `api` | FastAPI, uvicorn, httpx, python-multipart | the service and demo UI |
+| `ingest` | pypdf | PDF files in a customer corpus |
 | `ui` | Playwright | browser tests of the demo page |
 | `dev` | pytest, hypothesis, ruff, mypy, rank_bm25, snowballstemmer, matplotlib, pandas, beir | tests, lint and benchmark reports |
 
@@ -624,6 +625,23 @@ CPU-only PyTorch and the C++ HNSW core compiled in, and it runs as a non-root us
 (uid 1000). See [`docker-compose.yml`](docker-compose.yml),
 [`docker/Dockerfile`](docker/Dockerfile) and [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
+### Your own documents
+
+Point `NEURALSEARCH_CORPUS` at a folder or a file and the service searches that
+instead of a benchmark. It reads `.txt`, `.md` and `.pdf` files (folders are read
+recursively), plus `.jsonl` and `.csv` exports with a `text`, `content` or `body`
+field and an optional `id` and `title`. Long documents are split into
+overlapping passages of 300 words, with ids like `manual.pdf#3`.
+
+```bash
+neuralsearch-corpus ./my-docs          # check what will be indexed
+NEURALSEARCH_CORPUS=./my-docs uvicorn neuralsearch.api.main:app --port 8000
+```
+
+The corpus name carries a fingerprint of its content, so embeddings and the
+graph are rebuilt whenever a document changes. In Docker, mount the folder and
+uncomment `NEURALSEARCH_CORPUS` in [`docker-compose.yml`](docker-compose.yml).
+
 ## API
 
 | Endpoint | Purpose |
@@ -634,14 +652,17 @@ CPU-only PyTorch and the C++ HNSW core compiled in, and it runs as a non-root us
 | `GET /explain` | score and rank per mode for one document, plus the graph path |
 | `GET /communities` | Louvain communities of the entity graph with summaries |
 | `GET /modes` | the modes the service knows and the ones loaded right now |
-| `GET /health` | uptime, counters, loaded modes |
+| `GET /health` | uptime, counters, loaded modes, corpus name |
 | `GET /metrics` | Prometheus text exposition |
 
 Configuration is by environment variable:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NEURALSEARCH_DATASET` | `scifact` | BEIR dataset to load |
+| `NEURALSEARCH_CORPUS` | empty | folder or file of your own documents; overrides `NEURALSEARCH_DATASET` |
+| `NEURALSEARCH_CORPUS_NAME` | folder or file name | label for the corpus in `/health` and cache names |
+| `NEURALSEARCH_CHUNK_WORDS` / `NEURALSEARCH_CHUNK_OVERLAP` | `300` / `50` | passage size and overlap for long documents |
+| `NEURALSEARCH_DATASET` | `scifact` | BEIR dataset to load when no corpus is set |
 | `NEURALSEARCH_MODEL` | `bge-small-en-v1.5` | dense encoder |
 | `NEURALSEARCH_DEVICE` | `auto` | `cpu`, `cuda` or `auto` |
 | `NEURALSEARCH_LLM` | empty (extractive) | `ollama` for local LLM prose |
@@ -657,10 +678,11 @@ python -m mypy src                        # types
 
 [CI](.github/workflows/ci.yml) runs ruff, mypy and pytest with coverage on Python
 3.10 and 3.12 for every push and pull request to `main`. It installs only the CPU
-dependencies (`.[api]` plus numpy, scipy, networkx and the test tools), so no
-model, GPU or network download is needed.
+dependencies (`.[api,ingest]` plus numpy, scipy, networkx and the test tools), so
+no model, GPU or network download is needed. It also checks that the wheel ships
+the demo UI, and a second job builds the Docker image and smoke-tests it.
 
-With that install the suite collects 131 tests: **120 pass and 11 skip**. The
+With that install the suite collects 145 tests: **134 pass and 11 skip**. The
 skips guard optional parts that CI does not install:
 
 | Skipped | Count | Missing |

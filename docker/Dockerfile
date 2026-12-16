@@ -13,7 +13,7 @@
 #                        (set 0 to allow the pure-Python HNSW fallback)
 #   TORCH_INDEX_URL=...  where torch comes from; the default CPU index keeps
 #                        the multi-gigabyte CUDA wheels out of the image
-#   EXTRAS=...           optional extras (default api,dense,rerank,graph)
+#   EXTRAS=...           optional extras (default api,dense,rerank,graph,ingest)
 
 ARG PYTHON_VERSION=3.12
 
@@ -32,9 +32,9 @@ ENV PIP_NO_CACHE_DIR=1 \
 RUN python -m venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH
 
-# Optional extras to install. The default serves every API mode; a lean image
-# for BM25 and graph only can use --build-arg EXTRAS=api,graph.
-ARG EXTRAS=api,dense,rerank,graph
+# Optional extras to install. The default serves every API mode and reads PDF
+# corpora; a lean image without torch can use --build-arg EXTRAS=api,graph,ingest.
+ARG EXTRAS=api,dense,rerank,graph,ingest
 
 # CPU-only torch first, so sentence-transformers does not pull the CUDA build.
 # Skipped when no selected extra needs torch.

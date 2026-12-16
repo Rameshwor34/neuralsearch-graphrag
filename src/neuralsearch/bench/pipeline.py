@@ -35,7 +35,7 @@ class BenchmarkRunner:
 
     def __init__(
         self,
-        dataset: str,
+        dataset: str | BEIRDataset,
         model: str = "bge-small-en-v1.5",
         device: str = "auto",
         limit_queries: int | None = None,
@@ -48,8 +48,14 @@ class BenchmarkRunner:
     ) -> None:
         set_seed(seed)
         self.seed = seed
-        self.dataset: BEIRDataset = load_beir(dataset, data_dir=data_dir)
-        self.name = dataset
+        # A name loads a BEIR benchmark; a loaded dataset (for example a
+        # customer corpus from ``neuralsearch.data.corpus.load_documents``) is
+        # used as is, with its fingerprinted name keying every cache.
+        if isinstance(dataset, BEIRDataset):
+            self.dataset = dataset
+        else:
+            self.dataset = load_beir(dataset, data_dir=data_dir)
+        self.name = self.dataset.name
         self.model = model
         self.device = device
         self.out_dir = Path(out_dir or RESULTS_DIR)

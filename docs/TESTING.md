@@ -27,6 +27,7 @@ Python 3.10 and 3.12 for every push to `main`.
 | `test_rrf.py` | fusion maths, weights, depth, ties |
 | `test_metrics.py` | nDCG, Recall, MRR, P@10, latency percentiles |
 | `test_data.py` | BEIR parsing, qrels with spaces in ids, cache reuse |
+| `test_corpus.py` | customer corpora: JSONL, CSV, text, Markdown and PDF loading, chunking with overlap, content fingerprints, error messages, serving BM25 over a customer corpus |
 | `test_graph.py` | extraction and noise filter, extractor backend selection, bipartite build, community partition, PageRank retrieval, bridging path |
 | `test_routing.py` | query features, margin threshold decision, graph expand without a second base search |
 | `test_splade.py` | sparse CSR packing, dot-product ranking, query cache, mask-aware SPLADE pooling, cache-key fields |
