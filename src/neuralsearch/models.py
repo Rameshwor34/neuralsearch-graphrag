@@ -18,10 +18,10 @@ from pathlib import Path
 #: Hugging Face commit per model. An empty string means "not pinned yet": the
 #: model follows ``main`` and the cache records the commit it resolved to.
 PINNED_REVISIONS: dict[str, str] = {
-    "BAAI/bge-small-en-v1.5": "",
+    "BAAI/bge-small-en-v1.5": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
     "BAAI/bge-base-en-v1.5": "",
     "intfloat/e5-small-v2": "",
-    "cross-encoder/ms-marco-MiniLM-L-6-v2": "",
+    "cross-encoder/ms-marco-MiniLM-L-6-v2": "233902d25c440f23af6f7d6e94d2946bac0bee0a",
     "naver/splade-cocondenser-ensembledistil": "",
 }
 

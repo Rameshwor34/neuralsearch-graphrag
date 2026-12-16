@@ -30,13 +30,13 @@ from neuralsearch.config import DATA_DIR
 
 BEIR_BASE_URL = "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets"
 
-# sha256 of the published archives. Empty string means "record it on first
-# download" -- we print the digest so it can be pinned here.
+# sha256 of the published archives (recorded by CI on 2026-12-16). A download
+# that does not match is deleted. Datasets not listed are printed, not checked.
 KNOWN_SHA256: dict[str, str] = {
-    "scifact": "",
-    "fiqa": "",
-    "nfcorpus": "",
-    "arguana": "",
+    "scifact": "536e14446a0ba56ed1398ab1055f39fe852686ecad24a6306c80c490fa8e0165",
+    "fiqa": "32c7df99ed21252fdfb2cf3f5673502a8d245ee0c44c4a133570d92ce2b3ad02",
+    "nfcorpus": "efe5be03f8c5b86a5870102d0599d227c8c6e2484328e68c6522560385671b0b",
+    "arguana": "cfdf79adce27a401b3cd3ea267903134dbfab2c6afeb95d7fe5724a00bf7557b",
 }
 
 # Datasets whose queries are questions rather than keyword strings do better

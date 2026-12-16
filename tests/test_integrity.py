@@ -108,3 +108,12 @@ def test_resolved_revision_reads_the_hub_cache(tmp_path, monkeypatch):
 def test_pins_are_full_commits_when_set():
     for name, commit in models.PINNED_REVISIONS.items():
         assert commit == "" or (len(commit) == 40 and int(commit, 16) >= 0), name
+
+
+def test_benchmark_archives_and_default_models_are_pinned():
+    from neuralsearch.data.beir import KNOWN_SHA256
+
+    for name in ("scifact", "fiqa", "nfcorpus", "arguana"):
+        assert len(KNOWN_SHA256[name]) == 64 and int(KNOWN_SHA256[name], 16) >= 0, name
+    assert models.pinned_revision("BAAI/bge-small-en-v1.5")
+    assert models.pinned_revision("cross-encoder/ms-marco-MiniLM-L-6-v2")
