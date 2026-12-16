@@ -13,14 +13,13 @@ twice.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from typing import Any, Protocol
 
+from neuralsearch.lexical.tokenizer import tokenize
 from neuralsearch.retrieval import Retriever
 
 QUESTION_WORDS = frozenset({"who", "what", "when", "where", "which", "why", "how"})
-_WORD_RE = re.compile(r"[a-z0-9]+")
 
 
 class GraphExpander(Protocol):
@@ -49,7 +48,7 @@ def query_features(
     hybrid for empty or single-hit results. ``extractor`` is optional; when
     supplied, ``entities`` is the number of extracted query entities.
     """
-    words = _WORD_RE.findall(query.lower())
+    words = tokenize(query)
     first = words[0] if words else ""
     question_word = first if first in QUESTION_WORDS else ""
     top1 = float(seeds[0][1]) if seeds else 0.0

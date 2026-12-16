@@ -28,6 +28,7 @@ from neuralsearch.lexical.splade import (
     SpladeEncoder,
     SpladeRetriever,
 )
+from neuralsearch.lexical.tokenizer import TokenizerName
 from neuralsearch.retrieval import Retriever, RunOutcome, evaluate_retriever, save_record
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ class BenchmarkRunner:
         data_dir: Path | None = None,
         graph_extractor: str = "blank",
         graph_model: str = "en_core_web_sm",
+        tokenizer: TokenizerName = "unicode",
     ) -> None:
         set_seed(seed)
         self.seed = seed
@@ -65,6 +67,7 @@ class BenchmarkRunner:
         self.max_docs = max_docs
         self.graph_extractor = graph_extractor
         self.graph_model = graph_model
+        self.tokenizer: TokenizerName = tokenizer
 
         self.doc_ids, self.doc_texts = self.dataset.corpus_texts()
         if max_docs is not None:
@@ -89,10 +92,9 @@ class BenchmarkRunner:
 
     # ---------------------------------------------------------------- builders
     def bm25(self, k1: float = 0.9, b: float = 0.4, label: str = "bm25") -> BM25Retriever:
-        if self._bm25 is None or self._bm25.config.k1 != k1 or self._bm25.config.b != b:
-            self._bm25 = BM25Retriever(
-                self.doc_ids, self.doc_texts, BM25Config(k1=k1, b=b), label=label
-            )
+        config = BM25Config(k1=k1, b=b, tokenizer=self.tokenizer)
+        if self._bm25 is None or self._bm25.config != config:
+            self._bm25 = BM25Retriever(self.doc_ids, self.doc_texts, config, label=label)
             self._bm25.name = label
             self.build_log.append({"config": label, "build_time_s": self._bm25.build_time_s})
         return self._bm25

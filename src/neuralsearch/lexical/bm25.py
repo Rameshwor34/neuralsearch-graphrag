@@ -18,7 +18,6 @@ The derivation is in ``docs/math/bm25.md``.
 from __future__ import annotations
 
 import math
-import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -26,22 +25,26 @@ from typing import Any, Literal
 
 import numpy as np
 
+from neuralsearch.lexical.tokenizer import TokenizerName
+from neuralsearch.lexical.tokenizer import tokenize as _tokenize
+
 TokenMode = Literal["lucene", "robertson"]
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
 _DEFAULT_STOPWORDS = frozenset(
     """a an and are as at be been but by for from had has have he her his i if in into is it
     its of on or she that the their then there these they this to was were will with""".split()
 )
 
 
-def tokenize(text: str, min_len: int = 1) -> list[str]:
-    """Lowercase and split into alphanumeric tokens.
+def tokenize(text: str, min_len: int = 1, mode: TokenizerName = "unicode") -> list[str]:
+    """Split ``text`` into index terms (see :mod:`neuralsearch.lexical.tokenizer`).
 
-    Matches the ``rank_bm25`` default tokenizer on ordinary English text:
-    punctuation separates tokens and is dropped.
+    On plain English both modes match the ``rank_bm25`` default tokenizer:
+    lowercase, punctuation separates tokens and is dropped. ``"unicode"`` also
+    keeps letters from every script, folds accents and case, and splits CJK
+    text into overlapping character pairs.
     """
-    return [tok for tok in _TOKEN_RE.findall(text.lower()) if len(tok) >= min_len]
+    return _tokenize(text, min_len=min_len, mode=mode)
 
 
 @dataclass(frozen=True)
@@ -59,6 +62,7 @@ class BM25Config:
     epsilon: float = 0.25
     min_token_len: int = 1
     stopwords: bool = False
+    tokenizer: TokenizerName = "unicode"
 
     def __post_init__(self) -> None:
         if self.k1 < 0:
@@ -87,7 +91,7 @@ class BM25Index:
 
     # ---------------------------------------------------------------- building
     def _tokens(self, text: str) -> list[str]:
-        toks = tokenize(text, self.config.min_token_len)
+        toks = tokenize(text, self.config.min_token_len, self.config.tokenizer)
         if self._stop:
             toks = [t for t in toks if t not in self._stop]
         return toks
