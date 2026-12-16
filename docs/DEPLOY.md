@@ -31,17 +31,27 @@ How the image is built (`docker/Dockerfile`):
 - **Build arguments.** `EXTRAS` picks the optional extras (default
   `api,dense,rerank,graph`; `api,graph` gives a lean image without torch), and
   `TORCH_INDEX_URL` sets where torch comes from (the CPU index by default).
-- **Health check** uses Python's `urllib`, so the runtime image needs no curl.
+- **Health check** calls `/health/ready` with Python's `urllib`, so the runtime
+  image needs no curl. It allows a 15-minute start period for the first model
+  download.
 
-`/health` returns `{"status": "cold", "modes": []}` until the first request
-builds the service; with `NEURALSEARCH_DATASET=scifact` that takes 20–60 s on CPU,
-and the first `/answer` or graph query adds the encoder warm-up (about 30 s on the
-development laptop, seconds on GPU).
+The server starts at once and builds the indices in the background. While it
+builds, `/health` says `"status": "starting"` with the seconds so far,
+`/health/ready` answers 503, and search calls answer 503 with `Retry-After: 10`;
+the demo page shows "starting…" and checks again every 5 s. With
+`NEURALSEARCH_DATASET=scifact` the build takes 20–60 s on CPU after the models are
+downloaded (the first start also downloads the encoder and reranker). If the build
+fails, `/health` and `/health/ready` say `"failed"` with the reason, and the
+container's health check stays unhealthy. Point a load balancer at
+`/health/ready` and a restart policy at `/health/live`, which answers 200 as long
+as the process runs. `NEURALSEARCH_LAZY_START=1` brings back the old behaviour of
+building on the first request.
 
 To serve your own documents, put them in `./corpus` next to
 `docker-compose.yml`, then uncomment the `NEURALSEARCH_CORPUS` line and the
 `./corpus:/app/corpus:ro` volume. A bad corpus (unreadable file, row without
-text, duplicate ids) makes the first request return 503 with the reason.
+text, duplicate ids) shows as `"failed"` in `/health` with the reason, and
+searches return 503 with it.
 
 ### Access control
 
@@ -56,8 +66,8 @@ machine, set at least `NEURALSEARCH_API_KEYS` (or mount a key file and point
       NEURALSEARCH_CORS_ORIGINS: https://shop.example.com
 ```
 
-Clients send `X-API-Key: <key>` or `Authorization: Bearer <key>`. `/health` and
-the demo page stay open; the page asks for a key the first time the API answers
+Clients send `X-API-Key: <key>` or `Authorization: Bearer <key>`. The `/health`
+probes and the demo page stay open; the page asks for a key the first time the API answers
 401 and keeps it in that browser only. Keys are compared in constant time and
 appear in metrics and logs only as a short hash.
 
@@ -82,6 +92,7 @@ Optional environment variables:
 | `NEURALSEARCH_RATE_LIMIT` | requests per key, for example `60/minute` |
 | `NEURALSEARCH_CORS_ORIGINS` | browser origins allowed to call the API |
 | `NEURALSEARCH_MAX_CONCURRENCY` / `NEURALSEARCH_REQUEST_TIMEOUT_S` | parallel heavy calls (4) and per-call time limit in seconds (30) |
+| `NEURALSEARCH_LAZY_START` | `1` builds on the first request instead of at start-up |
 | `NEURALSEARCH_METRICS_PUBLIC` | `1` keeps `/metrics` open for a scraper when keys are on |
 
 ## 2. Render
@@ -89,7 +100,7 @@ Optional environment variables:
 1. New → Web Service → connect `Rameshwor34/neuralsearch-graphrag`.
 2. Environment: Docker, Dockerfile path `docker/Dockerfile`.
 3. Instance: 2 GB RAM minimum (the encoder plus SciFact vectors fit in ~700 MB).
-4. Health check path: `/health`.
+4. Health check path: `/health/ready`.
 5. Environment variables: `NEURALSEARCH_DATASET=scifact`,
    `NEURALSEARCH_DEVICE=cpu`.
 
@@ -119,6 +130,7 @@ app_port: 7860
 ## Endpoint check
 
 ```bash
+curl -s localhost:8000/health/ready   # 200 once the indices are built
 curl -s localhost:8000/health | head -c 200
 curl -s -X POST localhost:8000/search -H 'Content-Type: application/json' \
   -d '{"query": "does aspirin reduce the risk of colorectal cancer", "mode": "hybrid", "k": 3}'

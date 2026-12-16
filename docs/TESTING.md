@@ -33,6 +33,7 @@ Python 3.10 and 3.12 for every push to `main`.
 | `test_splade.py` | sparse CSR packing, dot-product ranking, query cache, mask-aware SPLADE pooling, cache-key fields |
 | `test_rag.py` | evidence numbering, dedupe, char budget, coverage/refusal, citation validation, LLM fallback |
 | `test_security.py` | API keys (header, bearer, file), protected and public routes, rate limit and `Retry-After`, CORS, concurrency cap, 503 and 504 timeouts, unknown compare modes |
+| `test_startup.py` | background build at start-up, 503 with `Retry-After` while starting, `/health/live` and `/health/ready`, failed builds reported with the reason, lazy start |
 | `test_api.py` | `/search`, `/compare`, `/explain`, `/answer`, `/communities`, `/metrics`, validation errors |
 | `test_report.py` | result records and table generation |
 | `test_ui_smoke.py` | the demo page in Chromium: answer with citations, citation jump, refusal badge, empty and over-long query errors, communities panel |

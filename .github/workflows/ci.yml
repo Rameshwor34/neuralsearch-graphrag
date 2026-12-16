@@ -59,10 +59,12 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:8000/health
+          curl -fsS http://127.0.0.1:8000/health/live
           curl -fsS http://127.0.0.1:8000/ | grep -qi "<html"
           docker exec ns python -c "from neuralsearch.hnsw import available_backends as a; b = a(); print(b); assert 'cpp' in b"
           test "$(docker exec ns id -u)" != "0"
           docker image ls neuralsearch:ci --format 'image size: {{.Size}}'
+          docker rm -f ns
 
       - name: End-to-end search over a customer corpus
         run: |
@@ -74,9 +76,17 @@ jobs:
           docker run -d --name ns-corpus -p 8001:8000 \
             -e NEURALSEARCH_CORPUS=/app/corpus -e NEURALSEARCH_CORPUS_NAME=ci-shop \
             -v "$PWD/ci-corpus:/app/corpus:ro" neuralsearch:ci
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8001/health && break; sleep 2; done
-          # The first search builds every mode (downloads the encoder and reranker).
-          curl -fsS --max-time 600 -X POST http://127.0.0.1:8001/search \
+          # Start-up builds every mode in the background (downloads the encoder
+          # and reranker); searches get 503 until /health/ready says 200.
+          for i in $(seq 1 120); do
+            code=$(curl -s -o ready.json -w '%{http_code}' http://127.0.0.1:8001/health/ready || true)
+            test "$code" = 200 && break
+            cat ready.json 2>/dev/null; echo " ($code)"
+            grep -q '"failed"' ready.json 2>/dev/null && exit 1
+            sleep 5
+          done
+          curl -fsS http://127.0.0.1:8001/health/ready
+          curl -fsS -X POST http://127.0.0.1:8001/search \
             -H 'Content-Type: application/json' \
             -d '{"query": "how long do refunds take", "mode": "bm25", "k": 1}' | tee search.json
           python3 -c "import json; hits = json.load(open('search.json'))['results']; assert hits[0]['doc_id'] == 'policies/refunds.md', hits"

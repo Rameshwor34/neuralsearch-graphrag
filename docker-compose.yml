@@ -25,10 +25,12 @@ services:
       - hf-models:/models
       # - ./corpus:/app/corpus:ro
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      # Healthy once every index is built; the first start downloads models.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"]
       interval: 30s
       timeout: 5s
       retries: 3
+      start_period: 900s
 
 volumes:
   ns-data:

@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
+import logging
+import os
 import threading
+import time
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from neuralsearch.api.security import Guard, SecuritySettings
 from neuralsearch.api.service import MODES, SearchService
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-_service_lock = threading.Lock()
+logger = logging.getLogger("neuralsearch.api")
 
 
 class SearchRequest(BaseModel):
@@ -37,44 +41,115 @@ class AnswerRequest(BaseModel):
     k: int = Field(default=20, ge=1, le=100)
 
 
+class ServiceHolder:
+    """Builds the search service once, in the background, and reports progress.
+
+    States: ``starting`` while the corpus, encoders and indexes load,
+    ``ready`` once requests can be served, ``failed`` with the reason when the
+    build raised, and ``unavailable`` when there is nothing to build (tests
+    that inject no service).
+    """
+
+    def __init__(
+        self,
+        service: SearchService | None,
+        builder: Callable[[], SearchService] | None,
+    ) -> None:
+        self._lock = threading.Lock()
+        self.service = service
+        self.builder = builder
+        self.error = ""
+        self.started_at: float | None = None
+        self.ready_at: float | None = None
+        if service is not None:
+            self.status = "ready"
+        elif builder is not None:
+            self.status = "idle"
+        else:
+            self.status = "unavailable"
+
+    def start(self) -> None:
+        """Start the build in a daemon thread; a no-op after the first call."""
+        with self._lock:
+            if self.status != "idle":
+                return
+            self.status = "starting"
+            self.started_at = time.time()
+        threading.Thread(target=self._build, name="neuralsearch-build", daemon=True).start()
+
+    def _build(self) -> None:
+        assert self.builder is not None
+        try:
+            service = self.builder()
+        except Exception as exc:
+            from neuralsearch.data.corpus import CorpusError
+
+            reason = f"corpus error: {exc}" if isinstance(exc, CorpusError) else repr(exc)
+            logger.exception("search service failed to start: %s", reason)
+            with self._lock:
+                self.status = "failed"
+                self.error = reason
+            return
+        with self._lock:
+            self.service = service
+            self.status = "ready"
+            self.ready_at = time.time()
+        logger.info("search service ready in %.1f s", self.ready_at - (self.started_at or 0.0))
+
+    def get(self) -> SearchService:
+        """The service, or a 503 that says why it is not there yet."""
+        if self.status == "ready" and self.service is not None:
+            return self.service
+        if self.status == "idle":
+            self.start()  # lifespan did not run (for example a bare TestClient)
+        if self.status == "starting":
+            raise HTTPException(
+                status_code=503,
+                detail="search service is starting; retry shortly",
+                headers={"Retry-After": "10"},
+            )
+        if self.status == "failed":
+            raise HTTPException(status_code=503, detail=f"search service failed: {self.error}")
+        raise HTTPException(status_code=503, detail="search service is not initialised")
+
+    def describe(self) -> dict[str, Any]:
+        info: dict[str, Any] = {"status": "ok" if self.status == "ready" else self.status}
+        if self.status == "starting" and self.started_at is not None:
+            info["starting_for_s"] = round(time.time() - self.started_at, 1)
+        if self.status == "failed":
+            info["error"] = self.error
+        return info
+
+
+def _default_builder() -> SearchService:
+    from neuralsearch.api.bootstrap import build_service
+
+    return build_service()
+
+
 def create_app(
     service: SearchService | None = None,
     bootstrap: bool = True,
     security: SecuritySettings | None = None,
+    builder: Callable[[], SearchService] | None = None,
 ) -> FastAPI:
     """Build the app.
 
-    Pass ``service`` to inject a stub and ``security`` to override the
-    environment's access settings (both used by the tests).
+    With ``bootstrap`` the service is built in the background as the app starts,
+    so the process answers ``/health/live`` at once and ``/health/ready`` turns
+    200 when search works. Pass ``service`` to inject a ready stub, ``builder``
+    to replace the default build, and ``security`` to override the
+    environment's access settings (all used by the tests).
     """
 
-    state: dict[str, Any] = {"service": service}
+    holder = ServiceHolder(service, builder or (_default_builder if bootstrap else None))
     guard = Guard(security)
-
-    def get_service() -> SearchService:
-        service = state["service"]
-        if service is not None:
-            return service  # type: ignore[no-any-return]
-        if not bootstrap:
-            raise HTTPException(status_code=503, detail="search service is not initialised")
-        with _service_lock:
-            if state["service"] is None:
-                from neuralsearch.api.bootstrap import build_service
-                from neuralsearch.data.corpus import CorpusError
-
-                try:
-                    state["service"] = build_service()
-                except CorpusError as exc:
-                    # A bad NEURALSEARCH_CORPUS is a setup problem the operator
-                    # must see, not a generic 500.
-                    raise HTTPException(status_code=503, detail=f"corpus error: {exc}") from exc
-        service = state["service"]
-        if service is None:  # pragma: no cover - defensive
-            raise HTTPException(status_code=503, detail="search service failed to start")
-        return service  # type: ignore[no-any-return]
+    get_service = holder.get
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI):
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if os.environ.get("NEURALSEARCH_LAZY_START", "").strip() not in {"1", "true"}:
+            holder.start()
         yield
 
     app = FastAPI(
@@ -84,6 +159,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.get_service = get_service
+    app.state.service_holder = holder
     app.state.guard = guard
     if guard.settings.cors_origins:
         app.add_middleware(
@@ -96,10 +172,22 @@ def create_app(
 
     @app.get("/health")
     def health() -> dict[str, Any]:
-        auth = {"auth": "api-key" if guard.settings.auth_enabled else "none"}
-        if state["service"] is None:
-            return {"status": "cold", "modes": [], **auth}
-        return {"status": "ok", **state["service"].snapshot(), **auth}
+        """Overview for people: build state, counters and loaded modes."""
+        info = {**holder.describe(), "auth": "api-key" if guard.settings.auth_enabled else "none"}
+        if holder.service is None:
+            return {**info, "modes": []}
+        return {**info, **holder.service.snapshot()}
+
+    @app.get("/health/live")
+    def live() -> dict[str, str]:
+        """Liveness: the process answers. Never depends on the index build."""
+        return {"status": "alive"}
+
+    @app.get("/health/ready")
+    def ready() -> JSONResponse:
+        """Readiness: 200 only once searches can be served; 503 with the reason otherwise."""
+        info = holder.describe()
+        return JSONResponse(info, status_code=200 if holder.status == "ready" else 503)
 
     # Every route below needs an API key when keys are configured, counts against
     # the caller's rate limit, and runs its blocking work through the guard's

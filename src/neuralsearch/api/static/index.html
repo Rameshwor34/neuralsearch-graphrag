@@ -209,9 +209,18 @@ async function checkHealth() {
     const res = await fetch('/health');
     const body = await res.json();
     const modes = (body.modes || []).join(', ');
-    $('health').textContent = body.status === 'ok'
-      ? `${body.documents} docs · ${modes}`
-      : 'cold start';
+    if (body.status === 'ok') {
+      $('health').textContent = `${body.documents} docs · ${modes}`;
+    } else if (body.status === 'starting') {
+      // The index is still building: say how long, and look again shortly.
+      $('health').textContent = `starting… ${Math.round(body.starting_for_s || 0)} s`;
+      setTimeout(checkHealth, 5000);
+    } else if (body.status === 'failed') {
+      $('health').textContent = 'failed to start';
+      $('health').title = body.error || '';
+    } else {
+      $('health').textContent = body.status || 'unknown';
+    }
   } catch {
     $('health').textContent = 'offline';
   }

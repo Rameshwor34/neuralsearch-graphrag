@@ -5,8 +5,8 @@ local development and the tests behave as before. A deployment turns on what it
 needs:
 
 ``NEURALSEARCH_API_KEYS``
-    Comma-separated keys. When set, every route except ``/``, ``/health`` and
-    the static UI needs ``X-API-Key: <key>`` or ``Authorization: Bearer <key>``.
+    Comma-separated keys. When set, every route except ``/``, the ``/health``
+    probes and the static UI needs ``X-API-Key: <key>`` or ``Authorization: Bearer <key>``.
 ``NEURALSEARCH_API_KEYS_FILE``
     A file with one key per line (``#`` comments allowed), for secrets mounted
     by Docker or Kubernetes. Combined with ``NEURALSEARCH_API_KEYS``.
