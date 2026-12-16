@@ -1,36 +1,22 @@
 #!/usr/bin/env bash
-# Install the Python environment for NeuralSearch.
+# Install the Python environment for NeuralSearch on Linux, macOS or Windows
+# (Git Bash). The work is done by scripts/dev.py; this only picks an interpreter.
 #
-# Default: CPU PyTorch (works everywhere, ~250 MB download).
+# Default: CPU PyTorch from PyPI.
 # GPU:     TORCH_INDEX=https://download.pytorch.org/whl/cu128 ./scripts/install_env.sh
-#          (2.7 GB; required for Blackwell / RTX 50-series sm_120 kernels)
-set -x
-cd "$(dirname "$0")/.." || exit 1
+#          (needed for Blackwell / RTX 50-series sm_120 kernels)
+# Extras:  EXTRAS=api,test ./scripts/install_env.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
 
-PY=".venv/Scripts/python.exe"
-if [ ! -x "$PY" ]; then
-  python -m venv .venv || exit 1
+PYTHON="${PYTHON:-}"
+if [ -z "$PYTHON" ]; then
+  if command -v python3 >/dev/null 2>&1; then PYTHON=python3; else PYTHON=python; fi
 fi
 
-"$PY" -m pip install -U pip setuptools wheel
-
-if [ -n "$TORCH_INDEX" ]; then
-  "$PY" -m pip install torch --index-url "$TORCH_INDEX"
-else
-  "$PY" -m pip install torch
+args=(install --extras "${EXTRAS:-dev,dense,rerank,graph,api,ingest}")
+if [ -n "${TORCH_INDEX:-}" ]; then
+  args+=(--torch-index "$TORCH_INDEX")
 fi
-
-"$PY" -m pip install \
-  numpy scipy pandas scikit-learn tqdm pyyaml requests matplotlib \
-  sentence-transformers transformers \
-  faiss-cpu hnswlib \
-  spacy networkx \
-  fastapi "uvicorn[standard]" pydantic python-multipart httpx orjson \
-  pytest pytest-cov hypothesis rank_bm25 \
-  ruff mypy types-requests types-PyYAML \
-  pybind11 cmake ninja
-
-"$PY" -m pip install -e . || echo "EDITABLE_INSTALL_FAILED"
-
+"$PYTHON" scripts/dev.py "${args[@]}"
 echo "INSTALL_DONE"
-"$PY" -c "import torch; print('torch', torch.__version__, 'cuda', torch.cuda.is_available())"

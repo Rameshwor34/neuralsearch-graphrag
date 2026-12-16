@@ -1,46 +1,53 @@
-PY ?= .venv/Scripts/python.exe
+# Thin wrapper over scripts/dev.py, which does the work the same way on
+# Linux, macOS and Windows. Without make, run `python scripts/dev.py <target>`.
 ifeq ($(OS),Windows_NT)
-PY := .venv/Scripts/python.exe
+PYTHON ?= python
 else
-PY := .venv/bin/python
+PYTHON ?= python3
 endif
+EXTRAS ?= dev,dense,rerank,graph,api,ingest
+DEV := $(PYTHON) scripts/dev.py
 
-.PHONY: help install lint typecheck test benchmark api demo cpp clean
+.PHONY: help install check lint format typecheck test benchmark api cpp clean
 
 help:
-	@echo "install   - create .venv and install the package with dev extras"
-	@echo "lint      - ruff check + format check"
+	@echo "install   - create .venv and install the package (EXTRAS=$(EXTRAS))"
+	@echo "check     - lint, format check, mypy and pytest (what CI runs)"
+	@echo "lint      - ruff check"
+	@echo "format    - ruff format (rewrites files)"
 	@echo "typecheck - mypy over src/"
 	@echo "test      - pytest suite"
-	@echo "benchmark - full benchmark table and plots from cache"
+	@echo "benchmark - benchmark from cache, then tables and plots"
 	@echo "api       - run the FastAPI service on 127.0.0.1:8000"
 	@echo "cpp       - build the C++ HNSW extension"
 	@echo "clean     - remove caches and build output"
 
 install:
-	python -m venv .venv
-	$(PY) -m pip install -U pip
-	$(PY) -m pip install -e ".[dev,dense,rerank,graph,api]"
+	$(DEV) install --extras $(EXTRAS)
+
+check:
+	$(DEV) check
 
 lint:
-	$(PY) -m ruff check src tests benchmarks
-	$(PY) -m ruff format --check src tests benchmarks
+	$(DEV) lint
+
+format:
+	$(DEV) format
 
 typecheck:
-	$(PY) -m mypy src
+	$(DEV) typecheck
 
 test:
-	$(PY) -m pytest -q
+	$(DEV) test
 
 benchmark:
-	$(PY) benchmarks/run_benchmark.py --all
+	$(DEV) benchmark
 
 api:
-	$(PY) -m uvicorn neuralsearch.api.main:app --host 127.0.0.1 --port 8000
+	$(DEV) api
 
 cpp:
-	$(PY) -m pip install -e . --no-build-isolation
-	$(PY) scripts/build_cpp.py
+	$(DEV) cpp
 
 clean:
-	rm -rf .pytest_cache .mypy_cache .ruff_cache build cpp/hnsw/build
+	$(DEV) clean

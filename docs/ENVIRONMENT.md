@@ -46,6 +46,9 @@ backend that produced it (`own-hnsw-cpp` or `own-hnsw-python`).
 
 ## Setup script
 
-`scripts/install_env.sh` creates `.venv`, installs the CUDA 12.8 PyTorch build
-needed by the RTX 5060 (sm_120), then the rest of the stack. Logs go to
-`install.log` (ignored by git).
+`python scripts/dev.py install` creates `.venv` and installs the package with
+its extras on any platform. On this machine the RTX 5060 (sm_120) needs the
+CUDA 12.8 PyTorch build:
+`python scripts/dev.py install --torch-index https://download.pytorch.org/whl/cu128`.
+[`scripts/install_env.sh`](../scripts/install_env.sh) does the same from bash
+and reads `TORCH_INDEX` and `EXTRAS` from the environment.

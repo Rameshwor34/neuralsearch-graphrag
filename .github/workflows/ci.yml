@@ -72,6 +72,31 @@ jobs:
         # These skip when Playwright is missing; here they must run.
         run: pytest -q -rs tests/test_ui_smoke.py -o addopts="" -p no:cacheprovider 2>&1 | tee ui.log && ! grep -q SKIPPED ui.log
 
+  portable:
+    # The same install, C++ build and checks through scripts/dev.py on Windows
+    # and macOS, so the developer scripts keep working off Linux.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install into .venv
+        run: python scripts/dev.py install --extras api,ingest,test
+
+      - name: Build the C++ core
+        run: python scripts/dev.py cpp
+
+      - name: Lint, format, types and tests
+        run: python scripts/dev.py check
+
   docker:
     runs-on: ubuntu-latest
     steps:

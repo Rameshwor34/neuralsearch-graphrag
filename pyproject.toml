@@ -42,6 +42,7 @@ dev = [
     "matplotlib>=3.8",
     "pandas>=2.2",
     "beir>=2.0; platform_system != 'Windows'",
+    "pybind11>=2.12",
 ]
 # What CI needs to lint, type check and test: the dev tools without the
 # benchmark-report libraries, plus pybind11 to build the C++ core.

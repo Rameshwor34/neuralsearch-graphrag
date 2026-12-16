@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-380%20passed%20%C2%B7%205%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-389%20passed%20%C2%B7%205%20skipped-brightgreen)](#tests-and-ci)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -580,10 +580,12 @@ curl -s -X POST http://127.0.0.1:8000/answer \
 ```bash
 git clone https://github.com/Rameshwor34/neuralsearch-graphrag
 cd neuralsearch-graphrag
-python -m venv .venv
-.venv/bin/pip install -e ".[dev,dense,rerank,graph,api]"        # Linux / macOS
-# .venv/Scripts/pip install -e ".[dev,dense,rerank,graph,api]"  # Windows
+python scripts/dev.py install      # .venv with the dev,dense,rerank,graph,api,ingest extras
 ```
+
+The same command works in bash, zsh, PowerShell and cmd. Pick other extras with
+`--extras api,test`, or a CUDA PyTorch build with
+`--torch-index https://download.pytorch.org/whl/cu128`.
 
 **2. Compile the C++ HNSW core (optional).** Needs CMake and a C++17 compiler.
 Without it the stack falls back to the pure-Python HNSW
@@ -606,9 +608,10 @@ python benchmarks/run_benchmark.py --all
 python -m uvicorn neuralsearch.api.main:app --host 127.0.0.1 --port 8000
 ```
 
-The [`Makefile`](Makefile) wraps the same steps (`make install`, `make test`,
-`make benchmark`, `make api`, `make cpp`), and PowerShell equivalents live in
-[`scripts/`](scripts).
+[`scripts/dev.py`](scripts/dev.py) runs every step the same way on Linux,
+macOS and Windows: `install`, `check` (what CI runs), `test`, `benchmark`,
+`api`, `cpp` and `clean`, each using `.venv` when it exists. The
+[`Makefile`](Makefile) is a thin wrapper over it (`make install`, `make check`, …).
 
 ### Install extras
 
@@ -780,25 +783,23 @@ the service runs the same check before it loads anything, and warns about
 ## Tests and CI
 
 ```bash
-python -m pip install -e ".[api,ingest,test]"
-python scripts/build_cpp.py                          # optional C++ core
-python -m pytest --cov=neuralsearch                  # suite and coverage gate
-python -m ruff check src tests benchmarks scripts    # lint
-python -m ruff format --check src tests benchmarks scripts
-python -m mypy src                                   # types
+python scripts/dev.py install --extras api,ingest,test
+python scripts/dev.py cpp                 # optional C++ core
+python scripts/dev.py check --coverage    # lint, format, mypy, suite and coverage gate
 ```
 
-[CI](.github/workflows/ci.yml) runs three jobs on every push and pull request to
+[CI](.github/workflows/ci.yml) runs four jobs on every push and pull request to
 `main`:
 
 | Job | What it checks |
 |---|---|
 | `test` (Python 3.10 and 3.12) | installs `.[api,ingest,test]`, lint, format, mypy, builds the C++ core and fails if it does not import, then the suite with a **coverage gate** (`fail_under` in [`pyproject.toml`](pyproject.toml), 86 % measured), and that the wheel ships the demo UI |
+| `portable` (Windows and macOS) | the same install, C++ build and checks through [`scripts/dev.py`](scripts/dev.py), so the developer scripts keep working off Linux |
 | `ui` | the Playwright browser tests of the demo page in Chromium; the job fails if any of them skips |
 | `docker` | builds the image, then end-to-end checks against a running container: customer corpus, run-time documents, observability, filters and highlights, Nepali and Chinese keyword search, a **load test** ([`load_test.py`](benchmarks/load_test.py): 400 BM25 searches at 16 at a time and 200 hybrid searches at 8, no failures allowed, p95 under 1 s and 3 s) and pinned model revisions |
 
 No model, GPU or dataset download is needed outside the Docker job. In the
-`test` job the suite collects 385 tests: **380 pass and 5 skip**. The skips guard
+`test` job the suite collects 394 tests: **389 pass and 5 skip**. The skips guard
 optional parts that job does not install:
 
 | Skipped | Count | Missing |
