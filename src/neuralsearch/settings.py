@@ -100,6 +100,14 @@ SETTINGS: tuple[Setting, ...] = (
         "models",
     ),
     _s(
+        "RERANK_MODEL",
+        "cross-encoder/ms-marco-MiniLM-L-6-v2",
+        "str",
+        "cross-encoder for rerank mode; BAAI/bge-reranker-base ranks better but is far"
+        " slower on CPU",
+        "models",
+    ),
+    _s(
         "DEVICE",
         "auto",
         "choice",
