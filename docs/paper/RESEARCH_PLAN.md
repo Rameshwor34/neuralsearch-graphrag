@@ -137,7 +137,7 @@ Each item maps to the limitation list from the A*/Q1 review.
 | 6 | One encoder | bge-small/base/large, e5-base/large |
 | 7 | Shallow graph | Title links and query-entity seeding added (free); spaCy NER changed nothing; an LLM-built graph needs paid compute |
 | 8 | Graph rarely pays off | Answered: it pays in Recall@100 (2Wiki 82.1 → 98.0 with title links), not at the top ten |
-| 9 | No answer metrics | AnswerRecall@k, EM, F1, contains |
+| 9 | No answer metrics | EM/F1 measured with a free extractive reader on 3 × 1,000 questions; the graph ties with hybrid; a generative reader needs a GPU or API |
 | 10 | Fixed RRF fusion | Fixed: tuned min-max fusion beats dense and equal RRF on six sets; the service now uses it (dense weight 0.7) |
 | 11 | Slow reranking | int8, length-sorted batches, cascade; speed study |
 | 12 | CPU only | Still CPU only; GPU runs need paid compute |

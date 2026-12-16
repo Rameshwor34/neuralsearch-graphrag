@@ -514,6 +514,23 @@ HotpotQA and 2Wiki with every encoder, and on all five sets with `bge-base`, whi
 service now uses [weighted fusion](#fusion-weights). Choose an encoder with
 `--model` in the benchmarks or `NEURALSEARCH_MODEL` in the service.
 
+### Answers on the multi-hop sets
+
+A free extractive reader ([`deepset/roberta-base-squad2`](https://huggingface.co/deepset/roberta-base-squad2),
+125M, CPU) reads each system's top five passages ([`benchmarks/reader_eval.py`](benchmarks/reader_eval.py)).
+
+| F1 (%) | HotpotQA | 2Wiki | MuSiQue |
+|---|---:|---:|---:|
+| BM25 | 35.0 | 13.8 | 18.0 |
+| hybrid | 38.5 | 12.9 | 20.9 |
+| graph + query entities | 39.0 | 13.0 | 20.9 |
+| BM25 + Llama-3.3-70B, published | 63.4 | 51.2 | 28.8 |
+
+Hybrid beats BM25 on HotpotQA and MuSiQue (Holm p < 0.01); no graph variant differs from hybrid.
+The reader is the bottleneck: a 70B generative reader on BM25 passages scores 11 to 37 points
+more, and 2Wiki's comparison questions need answers that are not spans. Details:
+[`results/multihop/RUN_2026-12-16.md`](results/multihop/RUN_2026-12-16.md).
+
 ### Answers: citation precision on SciFact
 
 300 queries, hybrid mode. BEIR has relevance judgments, not reference answers, so
@@ -1005,6 +1022,7 @@ kept:
 | ➖ | Query-type routing | ahead on two small sets; on the 1,000-question sets no router beats always-hybrid (see [Query routing](#query-routing)) |
 | ✅ | HippoRAG 2 multi-hop sets | 3 × 1,000 questions with full corpora; BM25 within 3.6 points of the published numbers |
 | ✅ | Title links in the graph | 2Wiki Recall@100 82.1 → 98.0 with no model; top-5 unchanged |
+| ✅ | Answer EM / F1 on multi-hop | free extractive reader; hybrid beats BM25 on two of three sets, the graph ties (see [Answers on the multi-hop sets](#answers-on-the-multi-hop-sets)) |
 | ✅ | More encoders | `bge-base`, `bge-large`, `e5-base`, `e5-large` measured on up to five sets (see [Encoders](#encoders)) |
 | ✅ | Weighted fusion | cross-validated dense weight 0.6–0.8 on six sets; FiQA 0.3504 → 0.4139 (dense 0.4035); now the served default (see [Fusion weights](#fusion-weights)) |
 | ✅ | Significance tests | paired bootstrap and randomisation tests, Holm-corrected, in every report table |
