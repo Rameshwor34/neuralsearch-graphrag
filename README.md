@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-405%20passed%20%C2%B7%205%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-420%20passed%20%C2%B7%205%20skipped-brightgreen)](#tests-and-ci)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -664,10 +664,15 @@ uncomment `NEURALSEARCH_CORPUS` in [`docker-compose.yml`](docker-compose.yml).
 ### Adding and removing documents while it runs
 
 The API takes changes without a restart. A new or replaced document is
-searchable in every mode as soon as the call returns: BM25 is rebuilt, the new
-passages are encoded once and appended to the vector index, and the entity
-graph gains their entities. Deleted passages are skipped at once and dropped
-from the vector index when they pass a fifth of it.
+searchable in every mode as soon as the call returns: BM25 updates only the
+postings of the words in the changed passages, the new passages are encoded
+once and appended to the vector index, and the entity graph gains their
+entities. Deleted passages are skipped at once and dropped from the vector
+index when they pass a fifth of it. On a synthetic 50,000-document corpus
+(5.5 million postings, 4-core Xeon) one BM25 add takes 2.2 ms and one removal
+6.1 ms, where a rebuild takes 5.2 s. Scores after any series of changes equal a
+fresh build over the same documents, and a test checks this after random
+changes.
 
 ```bash
 curl -X POST localhost:8000/documents -H "X-API-Key: $ADMIN_KEY" \
@@ -832,7 +837,7 @@ python scripts/dev.py check --coverage    # lint, format, mypy, suite and covera
 | `docker` | builds the image, then end-to-end checks against a running container: customer corpus, run-time documents, observability, filters and highlights, Nepali and Chinese keyword search, a **load test** ([`load_test.py`](benchmarks/load_test.py): 400 BM25 searches at 16 at a time and 200 hybrid searches at 8, no failures allowed, p95 under 1 s and 3 s) and pinned model revisions |
 
 No model, GPU or dataset download is needed outside the Docker job. In the
-`test` job the suite collects 410 tests: **405 pass and 5 skip**. The skips guard
+`test` job the suite collects 425 tests: **420 pass and 5 skip**. The skips guard
 optional parts that job does not install:
 
 | Skipped | Count | Missing |
@@ -913,7 +918,7 @@ What is still open and what blocks it. Details are in
 
 | Item | Status | What it needs |
 |---|---|---|
-| Incremental ingestion | mostly done | the documents API adds, replaces and deletes at run time; vectors and the graph grow in place and changes survive restarts. BM25 is still rebuilt on each change (fine to about 100k passages); append-only postings would remove that |
+| Incremental ingestion | mostly done | the documents API adds, replaces and deletes at run time; BM25, vectors and the graph change in place and changes survive restarts. The graph keeps edge weights from build time for passages that were already there |
 | Answer faithfulness | blocked on data | a reference question/answer set or a fixed-judge protocol |
 | FiQA dense and hybrid | blocked on hardware | about 6 hours of CPU encoding, minutes on a GPU with the same script |
 | Graph on FiQA | measured, not worth it yet | a faster or better extractor (`en_core_web_sm` would take about 1.9 hours for +0.001 nDCG) |
