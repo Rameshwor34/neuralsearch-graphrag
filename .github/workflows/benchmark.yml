@@ -36,6 +36,9 @@ on:
       speed:
         description: Arguments for benchmarks/rerank_speed.py, run last (empty skips it)
         default: ""
+      reader:
+        description: Arguments for benchmarks/reader_eval.py, run last (empty skips it)
+        default: ""
       spacy_model:
         description: spaCy model to install for --graph-extractor spacy (empty skips it)
         default: ""
@@ -58,6 +61,7 @@ jobs:
       FUSION: ${{ inputs.fusion }}
       SPEED: ${{ inputs.speed }}
       SPACY_MODEL: ${{ inputs.spacy_model }}
+      READER: ${{ inputs.reader }}
     steps:
       - uses: actions/checkout@v4
 
@@ -154,6 +158,13 @@ jobs:
           set -o pipefail
           python benchmarks/rerank_speed.py $SPEED 2>&1 | tee speed.log
 
+      - name: Reader
+        if: inputs.reader != ''
+        run: |
+          # shellcheck disable=SC2086
+          set -o pipefail
+          python benchmarks/reader_eval.py $READER 2>&1 | tee reader.log
+
       - name: Tables
         if: inputs.datasets != 'none'
         run: |
@@ -175,4 +186,5 @@ jobs:
             study.log
             fusion.log
             speed.log
+            reader.log
             data/beir/*/SOURCE.json
