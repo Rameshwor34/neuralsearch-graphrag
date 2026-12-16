@@ -99,10 +99,20 @@ def test_model_loads_lazily_at_the_pinned_revision(monkeypatch):
     module.CrossEncoder = FakeCrossEncoder  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "sentence_transformers", module)
 
+    from neuralsearch.rerank import cross_encoder
+
+    monkeypatch.setattr(cross_encoder, "_MODELS", {})
     rr = CrossEncoderReranker(device="cpu", max_length=256)
     assert made == {}
     assert isinstance(rr.model, FakeCrossEncoder)
     assert made["revision"] == PINNED_REVISIONS[rr.model_name] and made["max_length"] == 256
+
+    # A second reranker with the same settings reuses the loaded model.
+    made.clear()
+    again = CrossEncoderReranker(device="cpu", max_length=256)
+    assert again.model is rr.model and made == {}
+    other = CrossEncoderReranker(device="cpu", max_length=128)
+    assert other.model is not rr.model and made["max_length"] == 128
 
 
 @pytest.mark.parametrize("has_torch", [False, True])

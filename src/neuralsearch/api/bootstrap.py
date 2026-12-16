@@ -30,8 +30,10 @@ def required_modes() -> tuple[str, ...]:
     return modes
 
 
-def resolve_corpus(dataset: str | None = None) -> Any:
+def resolve_corpus(dataset: Any = None) -> Any:
     """Pick what to serve: the caller's choice, a customer corpus, or a benchmark.
+
+    ``dataset`` may be a BEIR name or an already loaded corpus (a collection).
 
     ``NEURALSEARCH_CORPUS`` points at the customer's own documents (a folder, or
     a ``.jsonl``, ``.csv``, ``.txt``, ``.md`` or ``.pdf`` file) and wins over
@@ -91,7 +93,7 @@ def dense_index_choice(passages: int) -> tuple[str, dict[str, Any]]:
 
 
 def build_service(
-    dataset: str | None = None,
+    dataset: Any = None,
     model: str | None = None,
     device: str | None = None,
     include_graph: bool = True,

@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-389%20passed%20%C2%B7%205%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-405%20passed%20%C2%B7%205%20skipped-brightgreen)](#tests-and-ci)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -684,6 +684,33 @@ next start without encoding again. Writes need a key: with
 any API key may; with no keys at all writes are refused unless
 `NEURALSEARCH_OPEN_WRITES=1`.
 
+### Several collections in one service
+
+One process can serve several corpora, for example one per customer. Point
+`NEURALSEARCH_COLLECTIONS` at a folder: each subfolder, and each `.jsonl`,
+`.csv`, `.txt`, `.md` or `.pdf` file in it, becomes a collection named after it
+(`acme/` gives `acme`, `Globex Corp.jsonl` gives `globex-corp`). The corpus from
+`NEURALSEARCH_CORPUS` or `NEURALSEARCH_DATASET` is the `default` collection.
+
+```bash
+curl localhost:8000/collections -H "X-API-Key: $KEY"
+curl -X POST localhost:8000/search -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
+  -d '{"query": "kettle warranty", "collection": "acme"}'
+```
+
+Every search, answer and document call takes `collection` (in the body, or as
+`?collection=` on `GET` and `DELETE`), and uses `default` when it is left out.
+Each collection keeps its own indexes, document log and caches; the models are
+loaded once and shared. Collections are built one after another at start-up,
+the default first, and `/health/ready` turns 200 when all of them are ready.
+
+To keep customers apart, list keys per collection in
+`NEURALSEARCH_COLLECTION_KEYS_FILE`, one `<collection> <key>` pair per line.
+Only those keys and the admin keys may use that collection, and any other key
+gets 404, as if it did not exist. Collections the file does not name are open
+to every key, and a key in the file works without also being in
+`NEURALSEARCH_API_KEYS`.
+
 ## API
 
 | Endpoint | Purpose |
@@ -694,6 +721,7 @@ any API key may; with no keys at all writes are refused unless
 | `GET /explain` | score and rank per mode for one document, plus the graph path |
 | `GET /communities` | Louvain communities of the entity graph with summaries |
 | `GET /modes` | the modes the service knows and the ones loaded right now |
+| `GET /collections` | the collections this key may use, with build state, passage count and modes |
 | `POST /documents` | add documents, or replace those whose id exists (needs a key that may write) |
 | `GET /documents/{id}` | a document's passages and metadata |
 | `DELETE /documents/{id}` | delete a document and all its passages (needs a key that may write) |
@@ -747,6 +775,7 @@ the service runs the same check before it loads anything, and warns about
 |---|---|---|
 | `NEURALSEARCH_CORPUS` | empty | folder or file of your own documents; overrides `NEURALSEARCH_DATASET` |
 | `NEURALSEARCH_CORPUS_NAME` | folder or file name | label for the corpus in `/health` and cache names |
+| `NEURALSEARCH_COLLECTIONS` | empty | folder whose subfolders and files are served as extra named collections (see [Several collections](#several-collections-in-one-service)) |
 | `NEURALSEARCH_CHUNK_WORDS` / `NEURALSEARCH_CHUNK_OVERLAP` | `300` / `50` | passage size and overlap for long documents |
 | `NEURALSEARCH_DATASET` | `scifact` | BEIR dataset to load when no corpus is set |
 | `NEURALSEARCH_MODEL` | `bge-small-en-v1.5` | dense encoder; `multilingual-e5-small` for documents that are not in English |
@@ -765,6 +794,7 @@ the service runs the same check before it loads anything, and warns about
 | `NEURALSEARCH_OLLAMA_MODEL` / `NEURALSEARCH_OLLAMA_TIMEOUT_S` | `llama3.2` / `60` | Ollama model for answers and community summaries, and seconds to wait for one |
 | `NEURALSEARCH_API_KEYS` / `NEURALSEARCH_API_KEYS_FILE` | empty (open) | comma-separated keys, or a file with one per line; when set, every route but `/` and the `/health` probes needs `X-API-Key` or `Authorization: Bearer` |
 | `NEURALSEARCH_ADMIN_KEYS` / `NEURALSEARCH_ADMIN_KEYS_FILE` | empty | keys that may change documents (they can read too); when set, other keys can only read |
+| `NEURALSEARCH_COLLECTION_KEYS_FILE` | empty | lines of `<collection> <key>`: only those keys and admin keys may use that collection |
 | `NEURALSEARCH_OPEN_WRITES` | empty | `1` allows document changes with no keys at all (local use only) |
 | `NEURALSEARCH_WRITE_TIMEOUT_S` | `300` | seconds a document change may take before it answers 504 |
 | `NEURALSEARCH_STORE` | `<cache>/store` | where document changes are kept; `off` keeps them in memory only |
@@ -799,7 +829,7 @@ python scripts/dev.py check --coverage    # lint, format, mypy, suite and covera
 | `docker` | builds the image, then end-to-end checks against a running container: customer corpus, run-time documents, observability, filters and highlights, Nepali and Chinese keyword search, a **load test** ([`load_test.py`](benchmarks/load_test.py): 400 BM25 searches at 16 at a time and 200 hybrid searches at 8, no failures allowed, p95 under 1 s and 3 s) and pinned model revisions |
 
 No model, GPU or dataset download is needed outside the Docker job. In the
-`test` job the suite collects 394 tests: **389 pass and 5 skip**. The skips guard
+`test` job the suite collects 410 tests: **405 pass and 5 skip**. The skips guard
 optional parts that job does not install:
 
 | Skipped | Count | Missing |

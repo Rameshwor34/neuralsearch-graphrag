@@ -16,6 +16,7 @@ import hashlib
 import json
 import logging
 import os
+import threading
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,6 +82,12 @@ def resolve_spec(model: str) -> ModelSpec:
     return ModelSpec(hf_name=model, dim=384, normalize=True)
 
 
+#: Loaded models, shared by every Encoder with the same settings, so serving
+#: several collections loads each model once.
+_MODELS: dict[tuple[Any, ...], Any] = {}
+_MODELS_LOCK = threading.Lock()
+
+
 class Encoder:
     """Lazily-loaded sentence-transformer with fp16 on GPU and a disk cache."""
 
@@ -136,15 +143,20 @@ class Encoder:
     @property
     def model(self) -> Any:
         if self._model is None:
-            from sentence_transformers import SentenceTransformer
+            key = (self.spec.hf_name, self.revision, self.device, self._max_length, self.fp16)
+            with _MODELS_LOCK:
+                model = _MODELS.get(key)
+                if model is None:
+                    from sentence_transformers import SentenceTransformer
 
-            model = SentenceTransformer(
-                self.spec.hf_name, device=self.device, revision=self.revision
-            )
-            model.max_seq_length = self._max_length
-            if self.fp16:
-                model.half()
-            model.eval()
+                    model = SentenceTransformer(
+                        self.spec.hf_name, device=self.device, revision=self.revision
+                    )
+                    model.max_seq_length = self._max_length
+                    if self.fp16:
+                        model.half()
+                    model.eval()
+                    _MODELS[key] = model
             self._model = model
         return self._model
 

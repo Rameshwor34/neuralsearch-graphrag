@@ -85,6 +85,14 @@ volume (`/app/cache/store/<corpus>/`): an append-only `log.jsonl` and one
 volume; the next start replays it. To start again from the base corpus, delete
 the folder.
 
+To serve several customers from one container, mount a folder of corpora and
+set `NEURALSEARCH_COLLECTIONS` to it; each subfolder or file becomes a named
+collection with its own indexes and document log. Put `<collection> <key>`
+lines in a file named by `NEURALSEARCH_COLLECTION_KEYS_FILE` so each customer's
+key reaches only its own collection (see
+[Several collections](../README.md#several-collections-in-one-service)).
+Memory grows with the total number of passages; the models are loaded once.
+
 Search, answer, compare, explain and communities calls run at most
 `NEURALSEARCH_MAX_CONCURRENCY` at a time (default 4). A call that waits longer
 than `NEURALSEARCH_REQUEST_TIMEOUT_S` (default 30) for a slot gets 503 with
