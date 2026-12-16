@@ -8,7 +8,7 @@ name = "neuralsearch"
 dynamic = ["version"]
 description = "Measured lexical + dense + rerank + graph retrieval stack with a from-scratch HNSW"
 readme = "README.md"
-license = { text = "MIT" }
+license = { text = "BUSL-1.1" }
 requires-python = ">=3.10"
 authors = [{ name = "Rameshwor Poudel" }]
 dependencies = [
