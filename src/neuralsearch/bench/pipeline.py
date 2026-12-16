@@ -50,6 +50,7 @@ class BenchmarkRunner:
         graph_extractor: str = "blank",
         graph_model: str = "en_core_web_sm",
         tokenizer: TokenizerName = "unicode",
+        rerank_model: str | None = None,
     ) -> None:
         set_seed(seed)
         self.seed = seed
@@ -68,6 +69,7 @@ class BenchmarkRunner:
         self.graph_extractor = graph_extractor
         self.graph_model = graph_model
         self.tokenizer: TokenizerName = tokenizer
+        self.rerank_model = rerank_model
 
         self.doc_ids, self.doc_texts = self.dataset.corpus_texts()
         if max_docs is not None:
@@ -185,7 +187,10 @@ class BenchmarkRunner:
         if self._reranker is None:
             from neuralsearch.rerank.cross_encoder import CrossEncoderReranker
 
-            self._reranker = CrossEncoderReranker(device=self.device)
+            if self.rerank_model:
+                self._reranker = CrossEncoderReranker(model=self.rerank_model, device=self.device)
+            else:
+                self._reranker = CrossEncoderReranker(device=self.device)
         return self._reranker
 
     def rerank(self, base: Retriever, depth: int = 50, label: str = "hybrid-rrf-rerank") -> Any:

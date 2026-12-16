@@ -1,0 +1,82 @@
+name: Benchmark
+
+# Runs the retrieval benchmark on a GitHub-hosted CPU runner and uploads the
+# result records. Start it from the Actions tab (Run workflow) or with
+#   gh workflow run benchmark.yml -f datasets=fiqa
+# The records name the runner's CPU, the git SHA and the exact command, so they
+# can be copied into results/ and the README tables as they are.
+
+on:
+  workflow_dispatch:
+    inputs:
+      datasets:
+        description: Comma-separated BEIR datasets
+        default: fiqa
+      modes:
+        description: Comma-separated modes
+        default: bm25,dense,hybrid,rerank
+      rerank_model:
+        description: Cross-encoder for the rerank row (empty keeps the default)
+        default: ""
+      extra:
+        description: Extra arguments for benchmarks/run_benchmark.py
+        default: --skip-graph --skip-python-hnsw
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      DATASETS: ${{ inputs.datasets }}
+      MODES: ${{ inputs.modes }}
+      EXTRA: ${{ inputs.extra }}
+      RERANK_MODEL: ${{ inputs.rerank_model }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install (CPU PyTorch)
+        run: |
+          python -m pip install -U pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -e ".[dense,rerank,test]" matplotlib pandas
+
+      - name: Build the C++ core
+        run: python scripts/build_cpp.py
+
+      - name: Cache datasets and embeddings
+        uses: actions/cache@v4
+        with:
+          path: |
+            data
+            cache
+          key: bench-${{ inputs.datasets }}-${{ inputs.rerank_model }}-${{ hashFiles('src/neuralsearch/models.py') }}
+
+      - name: Run the benchmark
+        run: |
+          lscpu | grep -E "Model name|^CPU\(s\)" || true
+          args=(--datasets "$DATASETS" --modes "$MODES")
+          if [ -n "$RERANK_MODEL" ]; then args+=(--rerank-model "$RERANK_MODEL"); fi
+          # EXTRA is split into separate arguments on purpose.
+          # shellcheck disable=SC2086
+          set -o pipefail
+          python benchmarks/run_benchmark.py "${args[@]}" $EXTRA 2>&1 | tee benchmark.log
+
+      - name: Tables
+        run: python benchmarks/report.py
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: |
+            results/
+            benchmark.log

@@ -34,6 +34,7 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
         max_docs=args.max_docs,
         graph_extractor=args.graph_extractor,
         graph_model=args.graph_model,
+        rerank_model=args.rerank_model,
     )
     print(
         f"  {len(runner.doc_ids)} docs, {len(runner.query_ids)} queries, "
@@ -60,6 +61,10 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
                     ann_variants.insert(1, ("own-hnsw", "own-hnsw-cpp", {"compiler": "cpp"}))
             except ImportError:  # pragma: no cover - numpy only fallback
                 pass
+            if args.skip_python_hnsw:
+                # Pure-Python HNSW takes hours on large corpora; the C++ build
+                # of the same algorithm is what a deployment would serve.
+                ann_variants = [v for v in ann_variants if v[1] != "own-hnsw-python"]
             for kind, suffix, extra in ann_variants:
                 label = f"dense-{encoder_name}-{suffix}"
                 try:
@@ -71,7 +76,12 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
         hybrid = runner.hybrid()
         runner.run(hybrid, "hybrid-rrf")
         if "rerank" in args.modes:
-            runner.run(runner.rerank(hybrid, depth=args.rerank_depth), "hybrid-rrf-rerank")
+            # A non-default reranker gets its own label so the recorded
+            # default row is never overwritten.
+            label = "hybrid-rrf-rerank"
+            if args.rerank_model:
+                label += "-" + args.rerank_model.split("/")[-1]
+            runner.run(runner.rerank(hybrid, depth=args.rerank_depth, label=label), label)
 
     if "graph" in args.modes and not args.skip_graph:
         try:
@@ -119,6 +129,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-ann", action="store_true", help="flat dense index only")
     parser.add_argument("--skip-graph", action="store_true")
     parser.add_argument(
+        "--skip-python-hnsw",
+        action="store_true",
+        help="leave out the pure-Python HNSW row (slow on large corpora)",
+    )
+    parser.add_argument(
         "--graph-extractor",
         default="blank",
         choices=["auto", "spacy", "blank", "regex"],
@@ -135,6 +150,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rrf-ks", type=int, nargs="+", default=[10, 30, 60, 100])
     parser.add_argument("--rerank-depths", type=int, nargs="+", default=[10, 25, 50, 100])
     parser.add_argument("--rerank-depth", type=int, default=50)
+    parser.add_argument(
+        "--rerank-model",
+        default=None,
+        help="cross-encoder to rerank with (default cross-encoder/ms-marco-MiniLM-L-6-v2)",
+    )
     args = parser.parse_args(argv)
 
     if args.all:
