@@ -44,7 +44,8 @@ jobs:
 
       - name: Tests with a coverage gate
         # fail_under in pyproject.toml; the C++ tests run because the core is built.
-        run: pytest -q --cov=neuralsearch --cov-report=term-missing
+        # -rs lists each skip and its reason; addopts already sets -q.
+        run: pytest -rs --cov=neuralsearch --cov-report=term-missing
 
       - name: Wheel ships the demo UI
         run: |
