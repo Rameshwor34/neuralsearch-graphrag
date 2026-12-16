@@ -20,8 +20,16 @@ BEIR ships relevance judgments per document, not reference answers. So the only
 answer-level question with a ground truth is: **are the documents the answer
 cites documents the judges marked relevant?** The prose itself is not scored.
 
-Faithfulness is **not measured and not claimed**. That needs reference answers or
-a fixed judge; neither exists in this repository yet.
+Faithfulness against reference answers is **not measured and not claimed**. That
+needs reference answers or a fixed judge; neither exists in this repository yet.
+
+What is measured without references is *support*: for each answer sentence, the
+share of its content words (stemmed) found in the passages the sentence cites,
+averaged over sentences (`neuralsearch.rag.guard.faithfulness`). `score_answer`
+reports it per query and `summarise` as `mean_faithfulness`. The extractive
+writer copies sentences, so it scores 1.0 and the number carries information only
+for model-written answers, where the service also uses it as a gate
+(`NEURALSEARCH_MIN_FAITHFULNESS`).
 
 ## 2. Definitions
 
@@ -178,7 +186,12 @@ difference is +0.027 (95 % CI +0.007 to +0.053), but answered precision there
 slips from 0.6316 to 0.6286.
 
 The pre-stated rule was fewer refusals with no fall in citation precision, so the
-matcher stays whole-word. The visible cost stays: the demo UI's default question,
+matcher stays whole-word by default. A stricter mixed rule (answer when whole-word
+coverage reaches 0.5, or stem coverage reaches a higher bar from 0.55 to 0.8) was
+replayed on the same rows: none keeps answered precision at 0.625 on either half.
+Stem matching is available as `NEURALSEARCH_ANSWER_MATCH=stem` for a deployment
+that prefers fewer refusals, and a whole-word refusal that stem matching would
+have answered now says so in its `notes`. The visible cost stays: the demo UI's default question,
 *"does aspirin reduce the risk of heart attack"*, is refused at 40 % coverage
 because the evidence says "reduces". The gap also explains why a user sees
 coverage that looks high next to a refusal: the 36 refused queries average 0.365

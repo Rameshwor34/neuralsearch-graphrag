@@ -93,6 +93,8 @@ class SearchService:
             self.retrievers,
             self.texts,
             llm=OllamaClient() if self.llm_name == "ollama" else None,
+            min_faithfulness=cfg.value("NEURALSEARCH_MIN_FAITHFULNESS"),
+            match=cfg.value("NEURALSEARCH_ANSWER_MATCH"),
         )
 
     # ------------------------------------------------------------------ search

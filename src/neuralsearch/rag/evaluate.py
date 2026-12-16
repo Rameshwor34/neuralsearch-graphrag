@@ -12,10 +12,15 @@ So this module scores four things per query:
   numbered evidence at all. This separates "the retriever missed" from "the
   writer picked the wrong passage".
 * ``refusal`` -- whether the layer declined to answer.
+* ``faithfulness`` -- the share of each answer sentence's content words found in
+  the passages that sentence cites (:func:`neuralsearch.rag.guard.faithfulness`).
+  It needs no reference answer: it asks whether the prose stays on its own
+  evidence. Extractive answers copy sentences and score 1.0, so the number
+  matters for model-written answers.
 * latency of the whole answer call, which includes retrieval.
 
-It does not measure faithfulness of prose; there is no reference text to compare
-against, and a number invented without one would be worthless.
+Faithfulness here is lexical. It catches invented facts and planted
+instructions followed, not a reversal of meaning in the passage's own words.
 """
 
 from __future__ import annotations
@@ -32,9 +37,7 @@ def score_answer(answer: Answer, qrels: Mapping[str, int]) -> dict[str, Any]:
     relevant = {doc_id for doc_id, grade in qrels.items() if grade > 0}
     evidence_ids = [item.doc_id for item in answer.evidence]
     cited_ids = [
-        item.doc_id
-        for item in answer.evidence
-        if item.marker in set(answer.cited) and item.doc_id
+        item.doc_id for item in answer.evidence if item.marker in set(answer.cited) and item.doc_id
     ]
     cited_relevant = sum(1 for doc_id in cited_ids if doc_id in relevant)
     return {
@@ -47,6 +50,10 @@ def score_answer(answer: Answer, qrels: Mapping[str, int]) -> dict[str, Any]:
         "gold_in_evidence": bool(relevant & set(evidence_ids)),
         "evidence": len(evidence_ids),
         "coverage": round(answer.coverage, 4),
+        "faithfulness": (
+            round(answer.faithfulness.score, 4) if answer.faithfulness is not None else None
+        ),
+        "withheld": sum(1 for item in answer.evidence if item.suspicious),
         "latency_ms": round(answer.latency_ms, 3),
     }
 
@@ -84,9 +91,18 @@ def summarise(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
             sum(1 for row in rows if row["gold_in_evidence"]) / len(rows), 4
         ),
         "mean_coverage": round(sum(row["coverage"] for row in rows) / len(rows), 4),
+        # Over answered queries only, as for citation precision.
+        "mean_faithfulness": _mean(
+            [row["faithfulness"] for row in answered if row.get("faithfulness") is not None]
+        ),
+        "passages_withheld": sum(row.get("withheld", 0) for row in rows),
         "latency": percentiles([row["latency_ms"] for row in rows]),
         "methods": _counts(row["method"] for row in rows),
     }
+
+
+def _mean(values: Sequence[float]) -> float | None:
+    return round(sum(values) / len(values), 4) if values else None
 
 
 def _counts(values: Any) -> dict[str, int]:

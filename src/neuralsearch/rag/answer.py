@@ -11,6 +11,9 @@ claim. Two generators are supported:
 * ``ollama`` -- an optional local LLM (``llama3.2`` by default) writes the prose
   from the numbered evidence. Markers it invents are rejected, and an answer
   with no valid marker is reported as ungrounded instead of shown as fact.
+  :mod:`neuralsearch.rag.guard` frames the passages as quoted data, withholds
+  passages that try to instruct the model, and replaces an answer whose
+  sentences are not backed by their cited passages.
 
 The answer object also says how much of the query the evidence actually covers,
 so "I found nothing relevant" is a first-class result rather than a silent
@@ -26,12 +29,23 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
+from neuralsearch.lexical.stem import light_stem
+from neuralsearch.lexical.tokenizer import tokenize
+from neuralsearch.rag.guard import (
+    SYSTEM_PROMPT,
+    Faithfulness,
+    build_prompt,
+    faithfulness,
+    split_sentences,
+    suspicious_phrases,
+)
 from neuralsearch.retrieval import Retriever
 
-_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9])")
+MatchMode = Literal["exact", "stem"]
 _WORD_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9'-]+")
+
 _MARKER_RE = re.compile(r"\[(\d{1,2})\]")
 _STOPWORDS = frozenset(
     """a an and are as at be been but by can do does for from has have how i if in
@@ -41,8 +55,23 @@ _STOPWORDS = frozenset(
 
 
 def content_terms(text: str) -> list[str]:
-    """Lower-cased query/content words with stopwords removed."""
-    return [w for w in (m.lower() for m in _WORD_RE.findall(text)) if w not in _STOPWORDS]
+    """Lower-cased query/content words with stopwords removed.
+
+    English text keeps the measured word pattern (hyphenated and apostrophe
+    words stay whole); text with any other script goes through the Unicode
+    tokenizer so it has content words at all.
+    """
+    if text.isascii():
+        words = [m.lower() for m in _WORD_RE.findall(text)]
+    else:
+        words = tokenize(text, min_len=2)
+    return [w for w in words if w not in _STOPWORDS]
+
+
+def _match_terms(text: str, match: MatchMode = "exact") -> set[str]:
+    """Content words as compared: whole words, or stems so "reduces" meets "reduce"."""
+    words = content_terms(text)
+    return {light_stem(w) for w in words} if match == "stem" else set(words)
 
 
 @dataclass
@@ -55,6 +84,8 @@ class Evidence:
     score: float
     text: str
     snippet: str = ""
+    # Phrases that address a language model; such a passage is never sent to one.
+    suspicious: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -63,6 +94,7 @@ class Evidence:
             "rank": self.rank,
             "score": round(float(self.score), 6),
             "snippet": self.snippet or self.text[:280],
+            "withheld_from_model": bool(self.suspicious),
         }
 
 
@@ -77,6 +109,7 @@ class Answer:
     coverage: float = 0.0
     cited: list[int] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    faithfulness: Faithfulness | None = None
 
     @property
     def insufficient(self) -> bool:
@@ -95,11 +128,12 @@ class Answer:
             "latency_ms": round(self.latency_ms, 2),
             "evidence": [item.as_dict() for item in self.evidence],
             "notes": self.notes,
+            "faithfulness": self.faithfulness.as_dict() if self.faithfulness else None,
         }
 
 
 def _token_set(text: str) -> set[str]:
-    return set(_WORD_RE.findall(text.lower()))
+    return set(tokenize(text, min_len=2))
 
 
 def _jaccard(a: set[str], b: set[str]) -> float:
@@ -135,6 +169,7 @@ def build_evidence(
                 rank=rank,
                 score=float(score),
                 text=text,
+                suspicious=suspicious_phrases(text),
             )
         )
         kept_tokens.append(tokens)
@@ -144,19 +179,21 @@ def build_evidence(
     return evidence
 
 
-def _scored_sentences(query_terms: Sequence[str], text: str) -> list[tuple[float, int, str]]:
+def _scored_sentences(
+    query_terms: Sequence[str], text: str, match: MatchMode = "exact"
+) -> list[tuple[float, int, str]]:
     """``(overlap, position, sentence)`` for every sentence of ``text``."""
-    sentences = [s.strip() for s in _SENTENCE_RE.split(text) if s.strip()]
-    wanted = set(query_terms)
+    sentences = split_sentences(text)
+    wanted = {light_stem(t) for t in query_terms} if match == "stem" else set(query_terms)
     scored: list[tuple[float, int, str]] = []
     for position, sentence in enumerate(sentences):
-        terms = set(content_terms(sentence))
+        terms = _match_terms(sentence, match)
         overlap = len(terms & wanted) / max(len(wanted), 1)
         scored.append((overlap, position, sentence))
     return scored
 
 
-def extractive_answer(query: str, evidence: Sequence[Evidence]) -> str:
+def extractive_answer(query: str, evidence: Sequence[Evidence], match: MatchMode = "exact") -> str:
     """Answer from the top-ranked passage, in that passage's own word order.
 
     The retriever already ordered these passages. Spreading the answer over the
@@ -172,7 +209,7 @@ def extractive_answer(query: str, evidence: Sequence[Evidence]) -> str:
         return ""
 
     top = evidence[0]
-    local = [s for s in _scored_sentences(terms, top.text) if s[0] > 0.0]
+    local = [s for s in _scored_sentences(terms, top.text, match) if s[0] > 0.0]
     if local:
         local.sort(key=lambda s: (-s[0], s[1]))
         chosen = sorted(local[:3], key=lambda s: s[1])
@@ -180,7 +217,7 @@ def extractive_answer(query: str, evidence: Sequence[Evidence]) -> str:
 
     candidates: list[tuple[float, int, int, str]] = []
     for item in evidence[1:]:
-        for overlap, position, sentence in _scored_sentences(terms, item.text):
+        for overlap, position, sentence in _scored_sentences(terms, item.text, match):
             if overlap > 0.0:
                 candidates.append((overlap, item.marker, position, sentence))
     if not candidates:
@@ -192,14 +229,22 @@ def extractive_answer(query: str, evidence: Sequence[Evidence]) -> str:
     return " ".join(f"{sentence} [{marker}]" for _, marker, _, sentence in chosen_fallback)
 
 
-def evidence_coverage(query: str, evidence: Sequence[Evidence]) -> float:
-    """Share of the query's content terms that appear somewhere in the evidence."""
-    terms = set(content_terms(query))
+def evidence_coverage(
+    query: str, evidence: Sequence[Evidence], match: MatchMode = "exact"
+) -> float:
+    """Share of the query's content words that appear somewhere in the evidence.
+
+    ``exact`` compares whole words, the measured default. ``stem`` compares
+    stems, so a question about "reducing risks" is covered by a passage that
+    says "reduces the risk"; on SciFact that answers more questions at lower
+    citation precision (docs/EVALUATION.md section 8), so it is opt-in.
+    """
+    terms = _match_terms(query, match)
     if not terms:
         return 1.0
     found: set[str] = set()
     for item in evidence:
-        found |= set(content_terms(item.text))
+        found |= _match_terms(item.text, match)
     return len(terms & found) / len(terms)
 
 
@@ -227,15 +272,16 @@ class OllamaClient:
         except (urllib.error.URLError, TimeoutError, OSError):
             return False
 
-    def complete(self, prompt: str) -> str | None:
-        payload = json.dumps(
-            {
-                "model": self.model,
-                "prompt": prompt,
-                "stream": False,
-                "options": {"temperature": 0.1},
-            }
-        ).encode()
+    def complete(self, prompt: str, system: str | None = None) -> str | None:
+        body: dict[str, Any] = {
+            "model": self.model,
+            "prompt": prompt,
+            "stream": False,
+            "options": {"temperature": 0.1},
+        }
+        if system:
+            body["system"] = system
+        payload = json.dumps(body).encode()
         request = urllib.request.Request(
             f"{self.host}/api/generate", data=payload, headers={"Content-Type": "application/json"}
         )
@@ -248,14 +294,8 @@ class OllamaClient:
         return text or None
 
     def __call__(self, query: str, evidence: Sequence[Evidence]) -> str | None:
-        context = "\n\n".join(f"[{e.marker}] {e.text[:1200]}" for e in evidence)
-        prompt = (
-            "Answer the question using only the numbered passages. "
-            "Cite the passage you use with its number in square brackets, for example [1]. "
-            "If the passages do not answer the question, reply exactly: insufficient evidence.\n\n"
-            f"Question: {query}\n\nPassages:\n{context}\n\nAnswer:"
-        )
-        return self.complete(prompt)
+        # Rules go in the system message; passages arrive tagged as quoted data.
+        return self.complete(build_prompt(query, evidence), system=SYSTEM_PROMPT)
 
 
 class Answerer:
@@ -269,6 +309,8 @@ class Answerer:
         max_passages: int = 6,
         max_chars: int = 6000,
         min_coverage: float = 0.5,
+        min_faithfulness: float = 0.6,
+        match: MatchMode = "exact",
     ) -> None:
         self.retrievers = dict(retrievers)
         # A reference, not a copy: documents added at run time must be quotable.
@@ -279,6 +321,10 @@ class Answerer:
         # Below this share of query terms in the evidence, an answer would be
         # built from passages that do not discuss the question. Refuse instead.
         self.min_coverage = min_coverage
+        # A model answer whose sentences are less backed than this by the
+        # passages they cite is replaced by the extractive answer.
+        self.min_faithfulness = min_faithfulness
+        self.match: MatchMode = match
 
     def answer(self, query: str, mode: str | None = None, k: int = 20) -> Answer:
         mode = mode or ("hybrid" if "hybrid" in self.retrievers else next(iter(self.retrievers)))
@@ -288,7 +334,7 @@ class Answerer:
         evidence = build_evidence(
             hits, self.texts, max_passages=self.max_passages, max_chars=self.max_chars
         )
-        coverage = evidence_coverage(query, evidence)
+        coverage = evidence_coverage(query, evidence, self.match)
         notes: list[str] = []
 
         if not evidence or coverage < self.min_coverage:
@@ -298,6 +344,17 @@ class Answerer:
                 else f"only {coverage:.0%} of query terms appear in the evidence "
                 f"(minimum {self.min_coverage:.0%})"
             )
+            notes = [note]
+            if evidence and self.match == "exact":
+                # Say when only word forms stand in the way ("reduce" vs "reduces"),
+                # so a refusal near the line is not a mystery.
+                stemmed = evidence_coverage(query, evidence, "stem")
+                if stemmed >= self.min_coverage:
+                    notes.append(
+                        f"{stemmed:.0%} of query terms appear in some form (for example a "
+                        "plural or another tense); NEURALSEARCH_ANSWER_MATCH=stem answers "
+                        "such questions"
+                    )
             return Answer(
                 query=query,
                 mode=mode,
@@ -306,33 +363,52 @@ class Answerer:
                 evidence=evidence,
                 coverage=coverage,
                 latency_ms=(time.perf_counter() - started) * 1000.0,
-                notes=[note],
+                notes=notes,
             )
 
         answer_text = ""
         method = "extractive"
         refusal = {"insufficient evidence", "insufficient evidence."}
-        if self.llm is not None:
-            generated = self.llm(query, evidence)
+        withheld = [item for item in evidence if item.suspicious]
+        for item in withheld:
+            notes.append(
+                f"passage [{item.marker}] reads like instructions to a model "
+                f"({item.suspicious[0]!r}); it was not sent to the model"
+            )
+        safe = [item for item in evidence if not item.suspicious]
+        if self.llm is not None and safe:
+            generated = self.llm(query, safe)
             if generated and generated.strip().lower() not in refusal:
-                answer_text, model_cited = _validate_citations(generated, len(evidence))
-                if model_cited:
-                    method = "ollama"
-                else:
+                answer_text, model_cited = _validate_citations(
+                    generated, {item.marker for item in safe}
+                )
+                check = faithfulness(answer_text, safe) if model_cited else None
+                if not model_cited:
                     notes.append(
                         "the model answer cited no valid passage; extractive answer used instead"
                     )
+                    answer_text = ""
+                elif check is not None and check.score < self.min_faithfulness:
+                    notes.append(
+                        f"the model answer was {check.score:.0%} backed by the passages it "
+                        f"cites (minimum {self.min_faithfulness:.0%}); extractive answer used "
+                        "instead"
+                    )
+                    answer_text = ""
+                else:
+                    method = "ollama"
             elif generated:
                 notes.append(
                     "the model reported insufficient evidence; extractive answer used instead"
                 )
 
         if not answer_text:
-            answer_text = extractive_answer(query, evidence)
+            answer_text = extractive_answer(query, evidence, self.match)
             if not answer_text:
                 answer_text = "No supporting evidence found in the corpus for this question."
                 method = "none"
         cited = sorted({int(m) for m in _MARKER_RE.findall(answer_text)})
+        checked = faithfulness(answer_text, evidence) if method != "none" else None
 
         return Answer(
             query=query,
@@ -344,16 +420,17 @@ class Answerer:
             coverage=coverage,
             cited=cited,
             notes=notes,
+            faithfulness=checked,
         )
 
 
-def _validate_citations(text: str, n_evidence: int) -> tuple[str, list[int]]:
+def _validate_citations(text: str, supplied: set[int]) -> tuple[str, list[int]]:
     """Drop markers that point at passages we did not supply; keep the prose."""
     valid: list[int] = []
 
     def _replace(match: re.Match[str]) -> str:
         number = int(match.group(1))
-        if 1 <= number <= n_evidence:
+        if number in supplied:
             valid.append(number)
             return f"[{number}]"
         return ""
