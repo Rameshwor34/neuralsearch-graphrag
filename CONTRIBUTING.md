@@ -44,4 +44,5 @@ For security problems, follow [SECURITY.md](SECURITY.md) instead.
 ## Licence
 
 By contributing you agree that your contribution is released under the
-project's [licence](LICENSE).
+project's [licence](LICENSE), the Business Source License 1.1, and that the
+Licensor, Rameshwor Poudel, may also offer it under a commercial licence.

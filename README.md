@@ -12,7 +12,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 [![Tests](https://img.shields.io/badge/tests-420%20passed%20%C2%B7%205%20skipped-brightgreen)](#tests-and-ci)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![License: BSL 1.1](https://img.shields.io/badge/license-BSL%201.1-orange)](LICENSE)
 
 [Architecture](#architecture) ·
 [Results](#results) ·
@@ -67,6 +67,7 @@ corpus with fixed queries and fixed seeds.
 - [Milestones](#milestones)
 - [Roadmap](#roadmap)
 - [Documentation](#documentation)
+- [Licence](#licence)
 - [Third-party models and data](#third-party-models-and-data)
 - [References](#references)
 
@@ -942,6 +943,23 @@ What is still open and what blocks it. Details are in
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | setting up, the checks a pull request must pass, reporting bugs |
 | [`SECURITY.md`](SECURITY.md) | reporting a vulnerability privately, and what the service protects |
 
+## Licence
+
+NeuralSearch GraphRAG is source-available under the
+[Business Source License 1.1](LICENSE).
+
+| You want to | Allowed without asking? |
+|---|---|
+| read, copy, change and run it for learning, research or testing | yes |
+| use it in production inside your own organisation | yes |
+| use it in a free personal, research or teaching project | yes |
+| sell it, host it for paying customers, embed it in a paid product or sell support for it | no, ask for a commercial licence |
+
+Each version becomes [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+four years after it is published. For a commercial licence, contact
+[Rameshwor Poudel](https://github.com/Rameshwor34). Copies of the code taken
+before the switch on 2026-12-16 stay under the MIT License they came with.
+
 ## Third-party models and data
 
 The code is under the licence in [`LICENSE`](LICENSE). The models it downloads
@@ -989,6 +1007,6 @@ Your own documents, served through `NEURALSEARCH_CORPUS` or
 
 <div align="center">
 
-Built by [Rameshwor Poudel](https://github.com/Rameshwor34) · released under the [MIT License](LICENSE)
+Built by [Rameshwor Poudel](https://github.com/Rameshwor34) · source-available under the [Business Source License 1.1](LICENSE)
 
 </div>
