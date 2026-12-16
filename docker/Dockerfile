@@ -108,7 +108,10 @@ USER app
 EXPOSE 8000
 
 # Python instead of curl, so the runtime image needs no extra packages.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
-  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+# Ready only once every index is built (the first start downloads models and
+# builds the indices, so allow a long start period). /health/live is the
+# liveness probe for orchestrators that restart unhealthy containers.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=900s --retries=3 \
+  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"]
 
 CMD ["uvicorn", "neuralsearch.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -97,12 +97,13 @@ class SearchService:
     def compare(self, query: str, k: int = 5, modes: list[str] | None = None) -> dict[str, Any]:
         """Run several modes on one query for the side-by-side demo view."""
         chosen = modes or self.modes
+        unknown = [mode for mode in chosen if mode not in self.retrievers]
+        if unknown:
+            loaded = ", ".join(self.modes)
+            raise KeyError(f"unknown or unloaded mode(s): {', '.join(unknown)}; loaded: {loaded}")
         out: dict[str, Any] = {"query": query, "modes": {}}
         for mode in chosen:
-            try:
-                out["modes"][mode] = self.search(query, mode=mode, k=k)
-            except KeyError:
-                continue
+            out["modes"][mode] = self.search(query, mode=mode, k=k)
         return out
 
     # ----------------------------------------------------------------- explain

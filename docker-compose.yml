@@ -13,6 +13,9 @@ services:
       # (a folder of .txt/.md/.pdf files, or a .jsonl/.csv export) and uncomment
       # this line and the ./corpus volume below.
       # NEURALSEARCH_CORPUS: /app/corpus
+      # Before exposing the port beyond this machine, require keys and limit load:
+      # NEURALSEARCH_API_KEYS: change-me
+      # NEURALSEARCH_RATE_LIMIT: 60/minute
     volumes:
       # Keep the downloaded data, embeddings and models between restarts.
       # Named volumes, not host folders: Docker creates them owned by the
@@ -22,10 +25,12 @@ services:
       - hf-models:/models
       # - ./corpus:/app/corpus:ro
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      # Healthy once every index is built; the first start downloads models.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"]
       interval: 30s
       timeout: 5s
       retries: 3
+      start_period: 900s
 
 volumes:
   ns-data:

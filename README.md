@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-134%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-158%20passed%20%C2%B7%2011%20skipped-brightgreen)](#tests-and-ci)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -652,7 +652,9 @@ uncomment `NEURALSEARCH_CORPUS` in [`docker-compose.yml`](docker-compose.yml).
 | `GET /explain` | score and rank per mode for one document, plus the graph path |
 | `GET /communities` | Louvain communities of the entity graph with summaries |
 | `GET /modes` | the modes the service knows and the ones loaded right now |
-| `GET /health` | uptime, counters, loaded modes, corpus name |
+| `GET /health` | `ok`, `starting` or `failed`, uptime, counters, loaded modes, corpus name |
+| `GET /health/live` | 200 while the process runs (liveness probe) |
+| `GET /health/ready` | 200 once every index is built, 503 while starting or after a failed build (readiness probe) |
 | `GET /metrics` | Prometheus text exposition |
 
 Configuration is by environment variable:
@@ -666,6 +668,13 @@ Configuration is by environment variable:
 | `NEURALSEARCH_MODEL` | `bge-small-en-v1.5` | dense encoder |
 | `NEURALSEARCH_DEVICE` | `auto` | `cpu`, `cuda` or `auto` |
 | `NEURALSEARCH_LLM` | empty (extractive) | `ollama` for local LLM prose |
+| `NEURALSEARCH_API_KEYS` / `NEURALSEARCH_API_KEYS_FILE` | empty (open) | comma-separated keys, or a file with one per line; when set, every route but `/` and the `/health` probes needs `X-API-Key` or `Authorization: Bearer` |
+| `NEURALSEARCH_RATE_LIMIT` | empty (off) | for example `60/minute`, per key (or per client address without keys); over it the API answers 429 with `Retry-After` |
+| `NEURALSEARCH_CORS_ORIGINS` | empty (same origin) | comma-separated browser origins allowed to call the API |
+| `NEURALSEARCH_MAX_CONCURRENCY` | `4` | search, answer and explain calls allowed to run at once; the rest wait |
+| `NEURALSEARCH_REQUEST_TIMEOUT_S` | `30` | seconds before a call answers 504 (or 503 if it never got a slot) |
+| `NEURALSEARCH_METRICS_PUBLIC` | empty | `1` leaves `/metrics` open when keys are on |
+| `NEURALSEARCH_LAZY_START` | empty | `1` builds the indices on the first request instead of at start-up |
 | `NEURALSEARCH_DATA` / `NEURALSEARCH_CACHE` | `data/` / `cache/` | where datasets and embeddings are kept |
 
 ## Tests and CI
@@ -682,7 +691,7 @@ dependencies (`.[api,ingest]` plus numpy, scipy, networkx and the test tools), s
 no model, GPU or network download is needed. It also checks that the wheel ships
 the demo UI, and a second job builds the Docker image and smoke-tests it.
 
-With that install the suite collects 145 tests: **134 pass and 11 skip**. The
+With that install the suite collects 169 tests: **158 pass and 11 skip**. The
 skips guard optional parts that CI does not install:
 
 | Skipped | Count | Missing |
