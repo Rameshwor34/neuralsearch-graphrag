@@ -94,7 +94,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH=/opt/venv/bin:$PATH \
     HF_HOME=/models \
     NEURALSEARCH_DATA=/app/data \
-    NEURALSEARCH_CACHE=/app/cache
+    NEURALSEARCH_CACHE=/app/cache \
+    NEURALSEARCH_LOG_FORMAT=json
 
 RUN useradd --create-home --uid 1000 --shell /usr/sbin/nologin app \
     && mkdir -p /app/data /app/cache /models \
@@ -114,4 +115,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=900s --retries=3 \
   CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"]
 
-CMD ["uvicorn", "neuralsearch.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# The app writes its own access log (JSON, with request ids), so uvicorn's is off.
+CMD ["uvicorn", "neuralsearch.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

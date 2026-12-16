@@ -91,6 +91,41 @@ than `NEURALSEARCH_REQUEST_TIMEOUT_S` (default 30) for a slot gets 503 with
 `Retry-After`, and one that runs longer gets 504. The limits and the rate limit
 are per uvicorn worker, so with `--workers 4` the totals are four times higher.
 
+### Logs and metrics
+
+The image logs one JSON object per line to stderr (`NEURALSEARCH_LOG_FORMAT=json`):
+one access line per request with method, route, status, duration and a hash
+of the caller's key, plus start-up and error lines. Query text is never
+logged. Every line written for a request carries its `request_id`, which is
+also returned in the `X-Request-ID` header (send your own to trace a call
+through your stack). Unhandled errors answer
+`{"detail": "internal server error", "request_id": "..."}` and log the trace
+once under that id.
+
+Point Prometheus at `/metrics`. It answers during start-up too, so an alert
+can tell a slow start from an outage:
+
+| Series | Use |
+|---|---|
+| `neuralsearch_service_state{state}` | 1 for `starting`, `ready` or `failed` |
+| `neuralsearch_mode_up{mode}` | 0 when a mode failed to load or is off |
+| `neuralsearch_http_requests_total{method,route,status}` | traffic and error rate per route |
+| `neuralsearch_http_request_duration_seconds` | latency histogram per route, for p50/p95/p99 |
+| `neuralsearch_search_duration_seconds` / `neuralsearch_answer_duration_seconds` | latency histogram per mode |
+| `neuralsearch_errors_by_mode_total{mode}` | failed searches and answers per mode |
+| `neuralsearch_document_changes_total` | document adds and deletes applied |
+
+For example, p95 search latency per mode:
+`histogram_quantile(0.95, sum by (le, mode) (rate(neuralsearch_search_duration_seconds_bucket[5m])))`.
+
+Each mode loads on its own. `NEURALSEARCH_REQUIRED_MODES` (default
+`bm25,dense,hybrid`) lists the modes the service must have: if one fails, the
+start stops and `/health/ready` gives the reason. Any other mode that fails
+(for example the reranker when its model cannot be downloaded) is switched
+off, logged at error level and listed under `disabled_modes` in `/health`.
+Set `NEURALSEARCH_REQUIRED_MODES=bm25` to keep keyword search up when the
+dense model is unavailable.
+
 Optional environment variables:
 
 | Variable | Effect |
@@ -108,6 +143,8 @@ Optional environment variables:
 | `NEURALSEARCH_RATE_LIMIT` | requests per key, for example `60/minute` |
 | `NEURALSEARCH_CORS_ORIGINS` | browser origins allowed to call the API |
 | `NEURALSEARCH_MAX_CONCURRENCY` / `NEURALSEARCH_REQUEST_TIMEOUT_S` | parallel heavy calls (4) and per-call time limit in seconds (30) |
+| `NEURALSEARCH_REQUIRED_MODES` | modes that must load (`bm25,dense,hybrid`); `none` starts with whatever loads |
+| `NEURALSEARCH_LOG_FORMAT` / `NEURALSEARCH_LOG_LEVEL` | `json` or `text` (the image uses `json`), and `INFO` or `DEBUG` |
 | `NEURALSEARCH_LAZY_START` | `1` builds on the first request instead of at start-up |
 | `NEURALSEARCH_METRICS_PUBLIC` | `1` keeps `/metrics` open for a scraper when keys are on |
 

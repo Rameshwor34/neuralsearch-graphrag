@@ -8,6 +8,7 @@ and reranker references for explanations.
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import threading
 import time
@@ -15,11 +16,14 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping
 from typing import Any
 
+from neuralsearch.api.observability import Histogram
 from neuralsearch.api.store import DocumentError, LiveIndex, NewDocument, VisibleRetriever
 from neuralsearch.rag.answer import Answer, Answerer, OllamaClient
 from neuralsearch.retrieval import Retriever
 
 MODES = ("bm25", "dense", "hybrid", "rerank", "graph")
+
+logger = logging.getLogger("neuralsearch.service")
 
 
 class SearchService:
@@ -34,8 +38,14 @@ class SearchService:
         llm: str | None = None,
         corpus_name: str = "",
         live: LiveIndex | None = None,
+        disabled_modes: Mapping[str, str] | None = None,
     ) -> None:
         self.corpus_name = corpus_name
+        # Modes that failed to load, with the reason: shown in /health and as
+        # neuralsearch_mode_up 0, so a degraded service is visible, not silent.
+        self.disabled_modes = dict(disabled_modes or {})
+        self._search_seconds = Histogram()
+        self._answer_seconds = Histogram()
         self.live = live
         if live is not None:
             # Share the live collection so added documents are searchable,
@@ -75,6 +85,11 @@ class SearchService:
 
     def _retriever(self, mode: str) -> Retriever:
         if mode not in self.retrievers:
+            if mode in self.disabled_modes:
+                raise KeyError(
+                    f"mode {mode!r} is off because it failed to load "
+                    f"({self.disabled_modes[mode]}); available: {self.modes}"
+                )
             raise KeyError(f"mode {mode!r} is not loaded; available: {self.modes}")
         return self.retrievers[mode]
 
@@ -83,15 +98,22 @@ class SearchService:
         start = time.perf_counter()
         try:
             hits = retriever.search(query, k=k)
-        except Exception:
+        except Exception as exc:
             with self._lock:
                 self._errors[mode] += 1
+            # One line with the mode here; the trace is logged once, by the
+            # request middleware, under the same request id.
+            logger.error(
+                "search failed",
+                extra={"fields": {"mode": mode, "k": k, "error_type": type(exc).__name__}},
+            )
             raise
         elapsed_ms = (time.perf_counter() - start) * 1000.0
         with self._lock:
             self._counts["requests"] += 1
             self._counts[f"mode:{mode}"] += 1
             self._latency_ms[mode] += elapsed_ms
+        self._search_seconds.observe(mode, elapsed_ms / 1000.0)
 
         return {
             "query": query,
@@ -162,14 +184,22 @@ class SearchService:
         started = time.perf_counter()
         try:
             result: Answer = self._answerer.answer(query, mode=chosen, k=k)
-        except Exception:
+        except Exception as exc:
             with self._lock:
                 self._errors[chosen] += 1
+            # One line with the mode here; the trace is logged once, by the
+            # request middleware, under the same request id.
+            logger.error(
+                "answer failed",
+                extra={"fields": {"mode": chosen, "k": k, "error_type": type(exc).__name__}},
+            )
             raise
+        seconds = time.perf_counter() - started
         with self._lock:
             self._counts["answers"] += 1
             self._counts[f"mode:{chosen}"] += 1
-            self._latency_ms[chosen] += (time.perf_counter() - started) * 1000.0
+            self._latency_ms[chosen] += seconds * 1000.0
+        self._answer_seconds.observe(chosen, seconds)
         return result.as_dict()
 
     def communities(self, limit: int = 10) -> list[dict[str, Any]]:
@@ -224,6 +254,7 @@ class SearchService:
                 "corpus": self.corpus_name,
                 "documents": len(self.corpus_ids),
                 "modes": self.modes,
+                "disabled_modes": dict(self.disabled_modes),
                 "writable": self.live is not None,
             }
 
@@ -250,5 +281,33 @@ class SearchService:
         ]
         for mode, value in snapshot["mean_latency_ms"].items():
             lines.append(f'neuralsearch_mean_latency_ms{{mode="{mode}"}} {value}')
-        lines.append(f"neuralsearch_documents {snapshot['documents']}")
+        lines += [
+            "# HELP neuralsearch_errors_by_mode_total Failed searches and answers per mode.",
+            "# TYPE neuralsearch_errors_by_mode_total counter",
+        ]
+        for mode in self.modes:
+            lines.append(
+                f'neuralsearch_errors_by_mode_total{{mode="{mode}"}} '
+                f"{snapshot['errors'].get(mode, 0)}"
+            )
+        lines += [
+            "# HELP neuralsearch_mode_up 1 when a mode is loaded, 0 when it failed or is off.",
+            "# TYPE neuralsearch_mode_up gauge",
+        ]
+        for mode in sorted(set(MODES) | set(self.modes)):
+            lines.append(f'neuralsearch_mode_up{{mode="{mode}"}} {int(mode in self.retrievers)}')
+        lines += self._search_seconds.render(
+            "neuralsearch_search_duration_seconds", "Search latency per mode.", "mode"
+        )
+        lines += self._answer_seconds.render(
+            "neuralsearch_answer_duration_seconds", "Answer latency per mode.", "mode"
+        )
+        lines += [
+            "# HELP neuralsearch_documents Passages in the collection.",
+            "# TYPE neuralsearch_documents gauge",
+            f"neuralsearch_documents {snapshot['documents']}",
+            "# HELP neuralsearch_document_changes_total Document adds and deletes applied.",
+            "# TYPE neuralsearch_document_changes_total counter",
+            f"neuralsearch_document_changes_total {snapshot['counts'].get('document_changes', 0)}",
+        ]
         return "\n".join(lines) + "\n"
