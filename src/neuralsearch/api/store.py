@@ -350,7 +350,12 @@ class LiveIndex:
                 raise DocumentError("no encoder loaded; cannot add documents to dense search")
             vectors = np.asarray(self.encode([passages[pid] for pid in ids]), dtype=np.float32)
         with self.lock.write():
-            replaced = sum(1 for d in documents if self._remove_passages(d.id))
+            removed: dict[str, str] = {}
+            replaced = 0
+            for doc in documents:
+                gone = self._remove_passages(doc.id)
+                replaced += bool(gone)
+                removed.update(gone)
             for doc in documents:
                 if doc.metadata:
                     self._metadata[doc.id] = dict(doc.metadata)
@@ -360,7 +365,7 @@ class LiveIndex:
             known = set(self.corpus_ids)
             self.corpus_ids.extend(pid for pid in ids if pid not in known)
             self.texts.update(passages)
-            self._refresh_lexical()
+            self._refresh_lexical(removed, passages)
             if self.graph is not None:
                 from neuralsearch.graph.build import add_passages
 
@@ -374,13 +379,16 @@ class LiveIndex:
             "vectors": vectors,
         }
 
-    def _remove_passages(self, doc_id: str) -> int:
-        """Remove a document's passages from texts, BM25 list and graph."""
+    def _remove_passages(self, doc_id: str) -> dict[str, str]:
+        """Remove a document's passages from texts, the id list, dense and graph.
+
+        Returns the removed passages with their texts, which BM25 needs to take
+        them out of its postings.
+        """
         passages = [pid for pid in passages_of(doc_id, self.corpus_ids) if pid in self.texts]
         if not passages:
-            return 0
-        for pid in passages:
-            self.texts.pop(pid, None)
+            return {}
+        removed = {pid: self.texts.pop(pid) for pid in passages}
         gone = set(passages)
         self.corpus_ids[:] = [pid for pid in self.corpus_ids if pid not in gone]
         if self.dense is not None:
@@ -391,16 +399,18 @@ class LiveIndex:
             remove_passages(self.graph, passages)
         self._metadata.pop(doc_id, None)
         self._titles.pop(doc_id, None)
-        return len(passages)
+        return removed
 
     def _delete(self, doc_ids: Sequence[str]) -> int:
         with self.lock.write():
-            removed = sum(self._remove_passages(doc_id) for doc_id in doc_ids)
+            removed: dict[str, str] = {}
+            for doc_id in doc_ids:
+                removed.update(self._remove_passages(doc_id))
             if removed:
-                self._refresh_lexical()
+                self._refresh_lexical(removed, {})
                 self._maybe_compact()
                 self._touched()
-        return removed
+        return len(removed)
 
     def _maybe_compact(self) -> None:
         dense = self.dense
@@ -413,10 +423,22 @@ class LiveIndex:
                 time.perf_counter() - started,
             )
 
-    def _refresh_lexical(self) -> None:
-        if self.bm25 is not None:
+    def _refresh_lexical(self, removed: Mapping[str, str], added: Mapping[str, str]) -> None:
+        """Bring BM25 in line with a change: in place when it can, else rebuilt."""
+        if self.bm25 is None:
+            return
+
+        def everything() -> tuple[list[str], list[str]]:
             ids = [pid for pid in self.corpus_ids if pid in self.texts]
-            self.bm25.rebuild(ids, [self.texts[pid] for pid in ids])
+            return ids, [self.texts[pid] for pid in ids]
+
+        update = getattr(self.bm25, "update", None)
+        if update is None:
+            self.bm25.rebuild(*everything())
+            return
+        how = update(removed, added, everything)
+        if how != "incremental":
+            logger.warning("BM25 was rebuilt in full: a removed passage no longer matched")
 
     def _touched(self) -> None:
         self.last_change = time.time()

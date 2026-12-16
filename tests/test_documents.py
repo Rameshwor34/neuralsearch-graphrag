@@ -368,3 +368,40 @@ def test_http_ids_with_slashes():
     assert client.post("/documents", json=doc).status_code == 200
     assert client.get("/documents/policies/refunds.md").status_code == 200
     assert client.delete("/documents/policies/refunds.md").status_code == 200
+
+
+# ------------------------------------------------------------- BM25 in place
+def test_bm25_changes_in_place_and_matches_a_rebuild(caplog):
+    service, _ = build()
+    bm25 = service.retrievers["bm25"]
+    bm25 = getattr(bm25, "_inner", bm25)
+    index = bm25.index
+
+    service.add_documents([KETTLE])
+    service.add_documents([NewDocument(id="kettle", text="Toasters are covered for five years")])
+    service.add_documents(
+        [NewDocument(id="manual", text=" ".join(f"word{i} kettle" for i in range(30)))]
+    )
+    service.delete_document("d2")
+    assert bm25.index is index, "a change rebuilt BM25 instead of updating it"
+
+    live = service.live
+    ids = [pid for pid in live.corpus_ids if pid in live.texts]
+    fresh = BM25Retriever(ids, [live.texts[pid] for pid in ids]).index
+    for query in ("kettle", "toasters five years", "heart attack", "word3", "insulin"):
+        assert bm25.search(query, k=20) == fresh.search(query, top_k=20)
+    assert not [r for r in caplog.records if "rebuilt in full" in r.getMessage()]
+
+
+def test_bm25_falls_back_to_a_rebuild_when_texts_drift(caplog):
+    service, _ = build()
+    bm25 = service.retrievers["bm25"]
+    bm25 = getattr(bm25, "_inner", bm25)
+    index = bm25.index
+    # Change a base text behind the index's back: the removal no longer matches.
+    service.live.texts["d1"] = "something else entirely"
+    service.delete_document("d1")
+    assert bm25.index is not index
+    assert "d1" not in bm25.index
+    assert ids_of(service, "aspirin", "bm25") == []
+    assert any("rebuilt in full" in r.getMessage() for r in caplog.records)

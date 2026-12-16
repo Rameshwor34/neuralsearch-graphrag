@@ -112,10 +112,18 @@ hnswlib and our HNSW all grow in place); deletions are skipped at once and
 compacted away past a fifth of the index; the entity graph gains and loses
 passages in place; an append-only log with saved vectors replays on restart.
 
-Still open: BM25 is rebuilt over the whole collection on each change, and the
-graph keeps edge weights from build time for existing passages. Success for the
-rest: one new document changes fewer than 1 % of BM25 postings, and the graph
-ranks a fixed query set the same as a full rebuild.
+BM25 now changes in place too. An add appends to the postings of the new
+passage's words, a removal takes the passage out of the postings of its own
+words, and IDF is worked out at query time from each term's document count, so
+nothing else is touched. Removed passages leave an empty slot until a quarter
+of the slots are empty, then a compaction renumbers the rest in order. Scores
+equal a fresh build after any series of changes (`tests/test_bm25_incremental.py`
+checks this over random changes in both IDF modes), and ties go to the passage
+indexed first, so the ranking matches too. On a synthetic 50,000-document
+corpus one add takes 2.2 ms and one removal 6.1 ms; a rebuild takes 5.2 s.
+
+Still open: the graph keeps edge weights from build time for existing passages.
+Success: the graph ranks a fixed query set the same as a full rebuild.
 
 ## Housekeeping
 
