@@ -163,21 +163,169 @@ def build_graph(
     )
 
 
+GRAPH_FORMAT = "neuralsearch-graph"
+GRAPH_FORMAT_VERSION = 1
+
+
+class GraphCacheError(ValueError):
+    """A graph cache file that is not a graph this version can read."""
+
+
+def graph_to_dict(graph_obj: EntityPassageGraph) -> dict[str, Any]:
+    """Plain-data form of the graph: JSON types only, no code objects."""
+    extractor = graph_obj.extractor
+    edges = [
+        [strip_prefix(a), strip_prefix(b), float(data.get("weight", 1.0))]
+        if is_passage(a)
+        else [strip_prefix(b), strip_prefix(a), float(data.get("weight", 1.0))]
+        for a, b, data in graph_obj.graph.edges(data=True)
+    ]
+    passages = [strip_prefix(n) for n in graph_obj.graph.nodes if is_passage(n)]
+    entities = [strip_prefix(n) for n in graph_obj.graph.nodes if is_entity(n)]
+    return {
+        "format": GRAPH_FORMAT,
+        "version": GRAPH_FORMAT_VERSION,
+        "params": {
+            "min_df": graph_obj.min_df,
+            "max_df_ratio": graph_obj.max_df_ratio,
+            "build_time_s": graph_obj.build_time_s,
+            "dropped_entities": graph_obj.dropped_entities,
+        },
+        "extractor": (
+            {
+                "backend": extractor.backend,
+                "model": extractor.model_name,
+                "use_noun_chunks": extractor.use_noun_chunks,
+                "min_chars": extractor.min_chars,
+                "max_entities": extractor.max_entities,
+            }
+            if extractor is not None
+            else None
+        ),
+        "passages": passages,
+        "entities": entities,
+        "edges": edges,
+        "texts": dict(graph_obj.texts),
+        "entity_doc_freq": dict(graph_obj.entity_doc_freq),
+    }
+
+
+def _expect(condition: bool, message: str) -> None:
+    if not condition:
+        raise GraphCacheError(message)
+
+
+def graph_from_dict(data: Any) -> EntityPassageGraph:
+    """Rebuild a graph from :func:`graph_to_dict` output, checking every field."""
+    import networkx as nx
+
+    _expect(isinstance(data, dict), "graph cache is not a JSON object")
+    _expect(data.get("format") == GRAPH_FORMAT, "not a neuralsearch graph file")
+    _expect(
+        data.get("version") == GRAPH_FORMAT_VERSION,
+        f"graph format version {data.get('version')!r} is not {GRAPH_FORMAT_VERSION}",
+    )
+    params = data.get("params")
+    _expect(isinstance(params, dict), "missing params")
+    passages = data.get("passages")
+    entities = data.get("entities")
+    edges = data.get("edges")
+    texts = data.get("texts")
+    doc_freq = data.get("entity_doc_freq")
+    _expect(
+        isinstance(passages, list) and all(isinstance(x, str) for x in passages), "bad passages"
+    )
+    _expect(
+        isinstance(entities, list) and all(isinstance(x, str) for x in entities), "bad entities"
+    )
+    _expect(
+        isinstance(texts, dict) and all(isinstance(v, str) for v in texts.values()), "bad texts"
+    )
+    _expect(
+        isinstance(doc_freq, dict) and all(isinstance(v, int) for v in doc_freq.values()),
+        "bad entity_doc_freq",
+    )
+    _expect(isinstance(edges, list), "bad edges")
+
+    graph = nx.Graph()
+    graph.add_nodes_from((passage_node(p) for p in passages), kind="passage")
+    graph.add_nodes_from((entity_node(e) for e in entities), kind="entity")
+    for edge in edges:
+        _expect(
+            isinstance(edge, list)
+            and len(edge) == 3
+            and isinstance(edge[0], str)
+            and isinstance(edge[1], str)
+            and isinstance(edge[2], int | float),
+            f"bad edge {edge!r}",
+        )
+        p_node, e_node = passage_node(edge[0]), entity_node(edge[1])
+        _expect(p_node in graph and e_node in graph, f"edge to unknown node {edge!r}")
+        graph.add_edge(p_node, e_node, weight=float(edge[2]))
+
+    extractor = None
+    spec = data.get("extractor")
+    if spec is not None:
+        _expect(isinstance(spec, dict), "bad extractor")
+        try:
+            extractor = EntityExtractor(
+                backend=str(spec["backend"]),
+                model=str(spec["model"]),
+                use_noun_chunks=bool(spec["use_noun_chunks"]),
+                min_chars=int(spec["min_chars"]),
+                max_entities=int(spec["max_entities"]),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise GraphCacheError(f"bad extractor: {exc}") from exc
+
+    try:
+        return EntityPassageGraph(
+            graph=graph,
+            texts=texts,
+            extractor=extractor,
+            min_df=int(params["min_df"]),
+            max_df_ratio=float(params["max_df_ratio"]),
+            build_time_s=float(params["build_time_s"]),
+            entity_doc_freq=doc_freq,
+            dropped_entities=int(params["dropped_entities"]),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise GraphCacheError(f"bad params: {exc}") from exc
+
+
 def save_graph(graph_obj: EntityPassageGraph, path: str) -> None:
-    """Persist the graph with pickle (cache only, never committed)."""
-    import pickle
+    """Write the graph as gzipped JSON (data only, safe to load from anywhere).
+
+    The file is written to a temporary name and renamed, so a crash mid-write
+    never leaves a half file that a later start would try to read.
+    """
+    import gzip
+    import json
+    import os
     from pathlib import Path
 
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("wb") as handle:
-        pickle.dump(graph_obj, handle, protocol=pickle.HIGHEST_PROTOCOL)
+    tmp = target.with_name(target.name + f".tmp{os.getpid()}")
+    with gzip.open(tmp, "wt", encoding="utf-8") as handle:
+        json.dump(graph_to_dict(graph_obj), handle, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, target)
 
 
 def load_graph(path: str) -> EntityPassageGraph:
-    import pickle
+    """Read a graph written by :func:`save_graph`.
+
+    Raises :class:`GraphCacheError` for anything that is not such a file (a
+    truncated download, an old pickle cache, a hand-edited file). No code from
+    the file is ever run.
+    """
+    import gzip
+    import json
     from pathlib import Path
 
-    with Path(path).open("rb") as handle:
-        loaded: EntityPassageGraph = pickle.load(handle)
-    return loaded
+    try:
+        with gzip.open(Path(path), "rt", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, EOFError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise GraphCacheError(f"{path}: not a readable graph file ({exc})") from exc
+    return graph_from_dict(data)

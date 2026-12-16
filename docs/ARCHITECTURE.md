@@ -45,7 +45,7 @@ tests all speak it, so a new mode is a new class, not a new code path.
 | `rerank/cross_encoder.py` | MiniLM cross-encoder wrapper, batched, device aware |
 | `rerank/retriever.py` | reranks the top `depth` of a base ranking |
 | `graph/entities.py` | spaCy NER / noun chunks / capitalised phrases, noise filter |
-| `graph/build.py` | entity-passage bipartite graph, TF-IDF edge weights, pickle cache |
+| `graph/build.py` | entity-passage bipartite graph, TF-IDF edge weights, cache as checked gzipped JSON (no pickle) |
 | `graph/communities.py` | Louvain on the entity projection, extractive or Ollama summaries |
 | `graph/retriever.py` | seeds → k-hop neighbourhood → personalised PageRank → RRF |
 | `rag/answer.py` | numbered evidence, dedupe, extractive answer, optional LLM, citations |
