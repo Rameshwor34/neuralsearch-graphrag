@@ -46,7 +46,7 @@ corpus with fixed queries and fixed seeds.
 | Best SciFact nDCG@10 | **0.7192** dense + SPLADE RRF (dense alone 0.7127, BM25 0.6611; the gain over dense is inside the CI) | [`splade_comparison.json`](results/scifact/splade_comparison.json) |
 | Own C++ HNSW | recall **1.0000** at `ef=80`, 1600 qps (hnswlib 0.9967, 1522 qps) | [`hnsw_sweep.json`](results/scifact/hnsw_sweep.json) |
 | Parallel C++ build | 11.7 s → **1.02 s** on SciFact vectors (hnswlib 0.65 s) | [`docs/PROGRESS.md`](docs/PROGRESS.md#t3b-closing-the-gap-to-hnswlib-2026-12-13) |
-| Multi-hop (HippoRAG 2 sets) | Recall@5 85.3 / 70.8 / 52.4 on HotpotQA / 2Wiki / MuSiQue; graph title links lift 2Wiki Recall@100 **82.1 → 98.0** | [`RUN_2026-12-16.md`](results/multihop/RUN_2026-12-16.md) |
+| Multi-hop (HippoRAG 2 sets) | Recall@5 85.3 / 70.8 / 52.4 on HotpotQA / 2Wiki / MuSiQue; graph title links lift 2Wiki Recall@100 **82.1 → 98.0**, which a reranker turns into +1.0 nDCG@10 (p 0.0006) | [`RUN_2026-12-16.md`](results/multihop/RUN_2026-12-16.md) |
 | Weighted fusion | FiQA nDCG@10 **0.3504 → 0.4139** (dense 0.4035); beats dense on all three multi-hop sets, Holm p ≤ 0.0006 | [Fusion weights](#fusion-weights) |
 | Query router | no learned or margin router beats always-hybrid on 3 × 1,000 questions (Holm p > 0.05); a perfect router would gain ≤ 0.5 points | [Query routing](#query-routing) |
 | Cited answers | citation precision **0.625** (95 % CI 0.566–0.684), 12 % refused | [`answer_eval.json`](results/scifact/answer_eval.json) |
@@ -437,7 +437,17 @@ title) costs no model and no LLM:
 | graph-hybrid-ppr + title links | **99.5** | **98.0** | **88.9** | ~150–190 |
 
 At nDCG@10 graph and hybrid differ by at most 0.2 points on any set (ties under a paired
-randomisation test where measured). Full tables, significance and run ids:
+randomisation test where measured). The wider pool pays once a reranker reads the top 100:
+
+| nDCG@10, MiniLM reranker at depth 100 | HotpotQA | 2Wiki | MuSiQue |
+|---|---:|---:|---:|
+| hybrid-rrf + rerank | 0.8620 | 0.7710 | 0.6314 |
+| graph + title links + rerank | **0.8624** | **0.7814** | **0.6333** |
+| paired test, Holm p | not run | 0.0006 | 0.0034 |
+
+The gain follows how much the graph widens the pool: +1.0 point on 2Wiki, +0.2 on MuSiQue, none
+on HotpotQA, where hybrid already finds 97.8% of the gold passages. Reranking 100 candidates
+costs 3 to 5 s per query on four CPU cores. Full tables, significance and run ids:
 [`results/multihop/RUN_2026-12-16.md`](results/multihop/RUN_2026-12-16.md).
 
 ```bash
@@ -1040,7 +1050,7 @@ kept:
 | ✅ | Entity extractor selection (`--graph-extractor`) | `en_core_web_sm` measured; the blank extractor stays the default |
 | ➖ | Query-type routing | ahead on two small sets; on the 1,000-question sets no router beats always-hybrid (see [Query routing](#query-routing)) |
 | ✅ | HippoRAG 2 multi-hop sets | 3 × 1,000 questions with full corpora; BM25 within 3.6 points of the published numbers |
-| ✅ | Title links in the graph | 2Wiki Recall@100 82.1 → 98.0 with no model; top-5 unchanged |
+| ✅ | Title links in the graph | 2Wiki Recall@100 82.1 → 98.0 with no model; top-5 unchanged without a reranker, +1.0 nDCG@10 with one (2Wiki, p 0.0006) and +0.2 on MuSiQue (p 0.0034) |
 | ✅ | Answer EM / F1 on multi-hop | free extractive reader; hybrid beats BM25 on two of three sets, the graph ties (see [Answers on the multi-hop sets](#answers-on-the-multi-hop-sets)) |
 | ✅ | Int8 reranker | `bge-reranker-base` 27.5 s → 11.2 s per query on CPU, nDCG@10 kept (see [Reranking cost on CPU](#reranking-cost-on-cpu)) |
 | ✅ | More encoders | `bge-base`, `bge-large`, `e5-base`, `e5-large` measured on up to five sets (see [Encoders](#encoders)) |
