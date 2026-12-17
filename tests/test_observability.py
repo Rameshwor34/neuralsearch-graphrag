@@ -291,7 +291,7 @@ class Runner:
         self._check("dense")
         return type("E", (), {"spec": type("S", (), {"hf_name": "x"})})()
 
-    def hybrid(self, parts=None, parallel=False):
+    def hybrid(self, parts=None, parallel=False, **options):
         self._check("hybrid")
         return Stub("hybrid", [("d1", 1.0)])
 

@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       datasets:
-        description: Comma-separated BEIR datasets
+        description: Comma-separated BEIR datasets (none skips the benchmark)
         default: fiqa
       modes:
         description: Comma-separated modes
@@ -21,6 +21,27 @@ on:
       extra:
         description: Extra arguments for benchmarks/run_benchmark.py
         default: --skip-graph --skip-python-hnsw
+      prepare:
+        description: Arguments for scripts/prepare_multihop.py, run first (empty skips it)
+        default: ""
+      routing:
+        description: Arguments for benchmarks/evaluate_routing.py, run last (empty skips it)
+        default: ""
+      study:
+        description: Arguments for benchmarks/router_study.py, run last (empty skips it)
+        default: ""
+      fusion:
+        description: Arguments for benchmarks/fusion_study.py, run last (empty skips it)
+        default: ""
+      speed:
+        description: Arguments for benchmarks/rerank_speed.py, run last (empty skips it)
+        default: ""
+      reader:
+        description: Arguments for benchmarks/reader_eval.py, run last (empty skips it)
+        default: ""
+      spacy_model:
+        description: spaCy model to install for --graph-extractor spacy (empty skips it)
+        default: ""
 
 permissions:
   contents: read
@@ -34,6 +55,13 @@ jobs:
       MODES: ${{ inputs.modes }}
       EXTRA: ${{ inputs.extra }}
       RERANK_MODEL: ${{ inputs.rerank_model }}
+      PREPARE: ${{ inputs.prepare }}
+      ROUTING: ${{ inputs.routing }}
+      STUDY: ${{ inputs.study }}
+      FUSION: ${{ inputs.fusion }}
+      SPEED: ${{ inputs.speed }}
+      SPACY_MODEL: ${{ inputs.spacy_model }}
+      READER: ${{ inputs.reader }}
     steps:
       - uses: actions/checkout@v4
 
@@ -48,8 +76,23 @@ jobs:
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -e ".[dense,rerank,test]" matplotlib pandas
 
+      - name: Install the spaCy model
+        if: inputs.spacy_model != ''
+        run: |
+          python -m pip install -e ".[graph]"
+          python -m spacy download "$SPACY_MODEL"
+
       - name: Build the C++ core
         run: python scripts/build_cpp.py
+
+      - name: Cache key
+        id: key
+        env:
+          FILES: ${{ hashFiles('src/neuralsearch/models.py', 'scripts/prepare_multihop.py') }}
+        run: |
+          # Cache keys cannot hold commas, and dataset lists and model ids do.
+          raw="bench-${DATASETS}-${RERANK_MODEL}-${FILES}"
+          echo "key=${raw//[,\/]/_}" >> "$GITHUB_OUTPUT"
 
       - name: Cache datasets and embeddings
         uses: actions/cache@v4
@@ -57,9 +100,18 @@ jobs:
           path: |
             data
             cache
-          key: bench-${{ inputs.datasets }}-${{ inputs.rerank_model }}-${{ hashFiles('src/neuralsearch/models.py') }}
+          key: ${{ steps.key.outputs.key }}
+
+      - name: Prepare multi-hop sets
+        if: inputs.prepare != ''
+        run: |
+          # PREPARE is split into separate arguments on purpose.
+          # shellcheck disable=SC2086
+          python scripts/prepare_multihop.py $PREPARE
+          cat data/beir/*/SOURCE.json 2>/dev/null || true
 
       - name: Run the benchmark
+        if: inputs.datasets != 'none'
         run: |
           lscpu | grep -E "Model name|^CPU\(s\)" || true
           args=(--datasets "$DATASETS" --modes "$MODES")
@@ -69,7 +121,52 @@ jobs:
           set -o pipefail
           python benchmarks/run_benchmark.py "${args[@]}" $EXTRA 2>&1 | tee benchmark.log
 
+      - name: Routing
+        if: inputs.routing != ''
+        run: |
+          # shellcheck disable=SC2086
+          set -o pipefail
+          python benchmarks/evaluate_routing.py $ROUTING 2>&1 | tee routing.log
+
+      - name: Router study
+        if: inputs.study != ''
+        run: |
+          # shellcheck disable=SC2086
+          set -o pipefail
+          python benchmarks/router_study.py $STUDY 2>&1 | tee study.log
+          python - <<'PY'
+          import json, pathlib
+          for path in sorted(pathlib.Path("results").glob("*/router_study.json")):
+              print(path)
+              print(json.dumps(json.load(open(path))["metrics"], indent=1)[:20000])
+          transfer = pathlib.Path("results/router_transfer.json")
+          if transfer.exists():
+              print(transfer.read_text()[:8000])
+          PY
+
+      - name: Fusion study
+        if: inputs.fusion != ''
+        run: |
+          # shellcheck disable=SC2086
+          set -o pipefail
+          python benchmarks/fusion_study.py $FUSION 2>&1 | tee fusion.log
+
+      - name: Rerank speed
+        if: inputs.speed != ''
+        run: |
+          # shellcheck disable=SC2086
+          set -o pipefail
+          python benchmarks/rerank_speed.py $SPEED 2>&1 | tee speed.log
+
+      - name: Reader
+        if: inputs.reader != ''
+        run: |
+          # shellcheck disable=SC2086
+          set -o pipefail
+          python benchmarks/reader_eval.py $READER 2>&1 | tee reader.log
+
       - name: Tables
+        if: inputs.datasets != 'none'
         run: |
           python benchmarks/report.py
           # The tables also go to the log and the run's summary page, so the
@@ -85,3 +182,9 @@ jobs:
           path: |
             results/
             benchmark.log
+            routing.log
+            study.log
+            fusion.log
+            speed.log
+            reader.log
+            data/beir/*/SOURCE.json

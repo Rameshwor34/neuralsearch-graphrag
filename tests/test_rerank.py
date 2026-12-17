@@ -124,3 +124,62 @@ def test_auto_device_falls_back_to_cpu(monkeypatch, has_torch):
     else:
         monkeypatch.setitem(sys.modules, "torch", None)
     assert CrossEncoderReranker(device="auto").device == "cpu"
+
+
+def test_length_sorting_scores_short_pairs_first_and_restores_order():
+    model = OverlapModel()
+    rr = reranker(model)
+    passages = [TEXTS["b"], TEXTS["a"], TEXTS["c"]]
+    assert rr.score("heart attack", passages) == [2.0, 0.0, 2.0]
+    sent = [p for _, p in model.calls[0]["pairs"]]
+    assert sent == sorted(passages, key=len)
+    unsorted = OverlapModel()
+    reranker(unsorted, sort_by_length=False).score("heart", passages)
+    assert [p for _, p in unsorted.calls[0]["pairs"]] == passages
+
+
+def test_quantize_wraps_the_linear_layers_on_cpu_only(monkeypatch):
+    calls: list = []
+
+    class Inner:
+        def __init__(self) -> None:
+            self.dtype = "fp32"
+
+    def quantize_dynamic(inner, layers, dtype, inplace=False):
+        calls.append((layers, dtype, inplace))
+        inner.dtype = "int8"
+        return inner
+
+    torch = types.ModuleType("torch")
+    torch.nn = types.SimpleNamespace(Linear="Linear")  # type: ignore[attr-defined]
+    torch.qint8 = "qint8"  # type: ignore[attr-defined]
+    torch.quantization = types.SimpleNamespace(quantize_dynamic=quantize_dynamic)  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "torch", torch)
+
+    class FakeCrossEncoder:
+        # Like sentence-transformers 5: ``model`` reads through to the inner
+        # network and must not be replaced.
+        def __init__(self, name, device, max_length, revision):
+            self._inner = Inner()
+
+        @property
+        def model(self):
+            return self._inner
+
+        @model.setter
+        def model(self, value):
+            raise AssertionError("the inner model must be quantised in place")
+
+    module = types.ModuleType("sentence_transformers")
+    module.CrossEncoder = FakeCrossEncoder  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "sentence_transformers", module)
+    from neuralsearch.rerank import cross_encoder
+
+    monkeypatch.setattr(cross_encoder, "_MODELS", {})
+    rr = CrossEncoderReranker(device="cpu", quantize=True)
+    assert rr.model.model.dtype == "int8" and calls == [({"Linear"}, "qint8", True)]
+    assert rr.stats()["quantized"] is True
+    plain = CrossEncoderReranker(device="cpu")
+    assert plain.model.model.dtype == "fp32"  # cached apart from the int8 model
+    gpu = CrossEncoderReranker(device="cuda", quantize=True)
+    assert gpu.model.model.dtype == "fp32" and len(calls) == 1

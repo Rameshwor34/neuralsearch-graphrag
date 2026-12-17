@@ -11,7 +11,7 @@ fusion, reranking, a GraphRAG layer, a query router and cited answers.
 [![C++17](https://img.shields.io/badge/C%2B%2B17-pybind11-00599C?logo=cplusplus&logoColor=white)](cpp/hnsw)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/tests-421%20passed%20%C2%B7%205%20skipped-brightgreen)](#tests-and-ci)
+[![Tests](https://img.shields.io/badge/tests-463%20passed%20%C2%B7%205%20skipped-brightgreen)](#tests-and-ci)
 [![License: BSL 1.1](https://img.shields.io/badge/license-BSL%201.1-orange)](LICENSE)
 
 [Architecture](#architecture) ·
@@ -46,8 +46,9 @@ corpus with fixed queries and fixed seeds.
 | Best SciFact nDCG@10 | **0.7192** dense + SPLADE RRF (dense alone 0.7127, BM25 0.6611; the gain over dense is inside the CI) | [`splade_comparison.json`](results/scifact/splade_comparison.json) |
 | Own C++ HNSW | recall **1.0000** at `ef=80`, 1600 qps (hnswlib 0.9967, 1522 qps) | [`hnsw_sweep.json`](results/scifact/hnsw_sweep.json) |
 | Parallel C++ build | 11.7 s → **1.02 s** on SciFact vectors (hnswlib 0.65 s) | [`docs/PROGRESS.md`](docs/PROGRESS.md#t3b-closing-the-gap-to-hnswlib-2026-12-13) |
-| Multi-hop (HotpotQA) | SF@2 **0.550 → 0.626** from BM25 to hybrid | [`multihop.json`](results/hotpotqa-mini/multihop.json) |
-| Query router | beats hybrid and always-graph on nDCG@10 while running the graph on about 35–50 % of queries | [`query_routing.json`](results/query_routing.json) |
+| Multi-hop (HippoRAG 2 sets) | Recall@5 85.3 / 70.8 / 52.4 on HotpotQA / 2Wiki / MuSiQue; graph title links lift 2Wiki Recall@100 **82.1 → 98.0**, which a reranker turns into +1.0 nDCG@10 (p 0.0006) | [`RUN_2026-12-16.md`](results/multihop/RUN_2026-12-16.md) |
+| Weighted fusion | FiQA nDCG@10 **0.3504 → 0.4139** (dense 0.4035); beats dense on all three multi-hop sets, Holm p ≤ 0.0006 | [Fusion weights](#fusion-weights) |
+| Query router | no learned or margin router beats always-hybrid on 3 × 1,000 questions (Holm p > 0.05); a perfect router would gain ≤ 0.5 points | [Query routing](#query-routing) |
 | Cited answers | citation precision **0.625** (95 % CI 0.566–0.684), 12 % refused | [`answer_eval.json`](results/scifact/answer_eval.json) |
 | Reranker choice | the MS MARCO cross-encoder **lowers** SciFact nDCG@10 (0.6954 vs 0.7009 hybrid); `bge-reranker-base` raises it to **0.7178**, at 19.8 s p95 per query on CPU | [`RUN_2026-12-16.md`](results/scifact/RUN_2026-12-16.md) |
 
@@ -97,7 +98,7 @@ flowchart LR
         ENC["Encoder<br/>bge-small / e5-small"]
         ANN["ANN index<br/>flat · FAISS · hnswlib · own HNSW"]
         SP["SPLADE<br/>sparse dot product"]
-        RRF{{"RRF fusion"}}
+        RRF{{"Weighted fusion<br/>min-max, dense 0.7"}}
         RR["Cross-encoder<br/>rerank"]
         RT{"Router<br/>top-2 margin"}
         GR["GraphRAG<br/>k-hop + personalised PageRank"]
@@ -405,49 +406,158 @@ Run workflow** with datasets `fiqa`, or locally:
 python benchmarks/run_benchmark.py --datasets fiqa --modes bm25,dense,hybrid,rerank --skip-graph
 ```
 
-### Multi-hop: HotpotQA subset
+### Multi-hop: HotpotQA, 2Wiki and MuSiQue (HippoRAG 2 sets)
 
-2,477 passages, 250 questions, 500 gold paragraphs. Supporting-fact recall (SF)
-is the share of gold paragraphs in the top k: the question is not "is the answer
-ranked first" but "did we find both facts".
+The 1,000-question sets and full corpora released with
+[HippoRAG 2](https://arxiv.org/abs/2502.14802) (9,811 / 6,119 / 11,654 passages), prepared by
+[`scripts/prepare_multihop.py`](scripts/prepare_multihop.py) from a pinned Hub revision; every
+gold passage matched. Same questions and corpora as the paper, so our numbers sit next to
+theirs. Recall@5 is the paper's headline metric.
 
-| Config | SF@2 | SF@5 | SF@10 | nDCG@10 | Recall@100 | p95 (ms) |
-|---|---:|---:|---:|---:|---:|---:|
-| bm25 | 0.550 | 0.694 | 0.854 | 0.7393 | 0.9680 | 2.7 |
-| hybrid-rrf | **0.626** | **0.842** | 0.932 | 0.8259 | 0.9880 | 118.3 |
-| graph-hybrid-ppr | **0.626** | 0.838 | 0.934 | **0.8273** | **0.9960** | 138.5 |
+| Recall@5 (%) | HotpotQA | 2Wiki | MuSiQue |
+|---|---:|---:|---:|
+| BM25, published | 74.8 | 65.3 | 43.5 |
+| BM25, ours | 71.2 | 67.7 | 43.2 |
+| dense `bge-small-en-v1.5`, ours | **85.9** | 70.8 | 50.6 |
+| hybrid-rrf, ours | 85.3 | 70.8 | **52.4** |
+| graph-hybrid-ppr + title links, ours | 85.3 | **71.2** | 52.3 |
+| NV-Embed-v2 (7B), published | 94.5 | 76.5 | 69.7 |
+| HippoRAG 2 (7B embedder + Llama-3.3-70B graph), published | 96.3 | 90.4 | 74.7 |
 
-Hybrid is the big step on two-hop questions (+7.6 points SF@2 over BM25). Graph
-traversal adds 0.2 points at SF@10 (0.934 vs 0.932) and 0.8 points of Recall@100
-(0.9960 vs 0.9880): it mostly adds candidates at depth, not at the top. That is
-the honest result on a corpus this small.
+Our BM25 lands within 3.6 points of the published BM25, which checks the data. A 33M-parameter
+encoder on a CPU is 10 to 20 points behind 7B systems at the top five.
 
-### Query-type routing
+The graph earns its keep deeper down. Linking each passage to the entity that names it (its
+title) costs no model and no LLM:
 
-[`RouterRetriever`](src/neuralsearch/hybrid/router.py) searches hybrid once and
-calls graph expansion only when the top-2 hybrid scores are within 2 % of the top
-score. The three modes ran interleaved on the same queries in one run per
-dataset ([`query_routing.json`](results/query_routing.json)):
+| Recall@100 (%) | HotpotQA | 2Wiki | MuSiQue | p95 (ms) |
+|---|---:|---:|---:|---:|
+| hybrid-rrf | 97.8 | 82.1 | 81.1 | ~125 |
+| graph-hybrid-ppr | 99.1 | 90.5 | 87.8 | ~150–190 |
+| graph-hybrid-ppr + title links | **99.5** | **98.0** | **88.9** | ~150–190 |
 
-| Dataset | Config | nDCG@10 | Recall@100 | mean (ms) | p95 (ms) | graph routed |
-|---|---|---:|---:|---:|---:|---:|
-| SciFact | hybrid-rrf | 0.7009 | 0.9617 | 214.0 | 455.4 | 0.00 % |
-| SciFact | graph-hybrid-ppr | 0.7028 | 0.9617 | 406.8 | 722.0 | 100.00 % |
-| SciFact | router-relative-margin | **0.7048** | 0.9617 | 283.2 | 625.0 | 34.67 % |
-| HotpotQA-mini | hybrid-rrf | 0.8259 | 0.9880 | 153.2 | 330.3 | 0.00 % |
-| HotpotQA-mini | graph-hybrid-ppr | 0.8273 | **0.9960** | 261.5 | 400.0 | 100.00 % |
-| HotpotQA-mini | router-relative-margin | **0.8294** | 0.9920 | 205.5 | 379.7 | 49.60 % |
+At nDCG@10 graph and hybrid differ by at most 0.2 points on any set (ties under a paired
+randomisation test where measured). The wider pool pays once a reranker reads the top 100:
 
-The router beats both fixed modes on nDCG@10 while cutting the graph work to
-about a third of SciFact queries and half of HotpotQA queries; the latency
-numbers are only comparable within this run. Thresholds from 0.002 to 0.05 all
-beat always-graph nDCG@10 on both sets. The gains are small and these are proxy
-sets for single-hop and multi-hop, so the router ships as a module, not as a
-default API mode.
+| nDCG@10, MiniLM reranker at depth 100 | HotpotQA | 2Wiki | MuSiQue |
+|---|---:|---:|---:|
+| hybrid-rrf + rerank | 0.8620 | 0.7710 | 0.6314 |
+| graph + title links + rerank | **0.8624** | **0.7814** | **0.6333** |
+| paired test, Holm p | not run | 0.0006 | 0.0034 |
+
+The gain follows how much the graph widens the pool: +1.0 point on 2Wiki, +0.2 on MuSiQue, none
+on HotpotQA, where hybrid already finds 97.8% of the gold passages. Reranking 100 candidates
+costs 3 to 5 s per query on four CPU cores. Full tables, significance and run ids:
+[`results/multihop/RUN_2026-12-16.md`](results/multihop/RUN_2026-12-16.md).
 
 ```bash
-python benchmarks/evaluate_routing.py --datasets scifact,hotpotqa-mini --margin-threshold 0.02
+python scripts/prepare_multihop.py --sets hotpotqa,2wikimultihopqa,musique --limit 1000
+python benchmarks/run_benchmark.py --datasets hotpotqa-1k,2wiki-1k,musique-1k \
+    --modes bm25,dense,hybrid,graph --skip-ann --title-links
 ```
+
+### Query routing
+
+[`RouterRetriever`](src/neuralsearch/hybrid/router.py) calls graph expansion only when the top
+hybrid scores are close, and
+[`LearnedRouterRetriever`](src/neuralsearch/hybrid/learned_router.py) predicts the graph's gain
+from query features or from cheap post-retrieval features (score margins, how well the top
+passages link in the graph). [`benchmarks/router_study.py`](benchmarks/router_study.py) tests
+them with 5-fold cross-validation on the 1k sets.
+
+| nDCG@10 | always-hybrid | always-graph | perfect router (graph share) | best learned router |
+|---|---:|---:|---:|---:|
+| HotpotQA | 0.8454 | 0.8432 | 0.8494 (7 %) | 0.8454 |
+| 2Wiki | 0.7741 | 0.7742 | 0.7774 (4 %) | 0.7741 |
+| MuSiQue | 0.5735 | 0.5734 | 0.5782 (9 %) | 0.5731 |
+
+No router differs from always-hybrid (Holm p > 0.05). Even a perfect router gains at most half a
+point, because the graph rarely changes the top ten. An earlier 250-question run showed the
+margin router ahead by 0.2 to 0.4 points; at 1,000 questions with significance tests that gain
+is gone, and the router stays an opt-in module.
+
+### Fusion weights
+
+Plain RRF gives BM25 and dense equal say. Where BM25 is weak, as on FiQA, that drags hybrid
+below dense alone. [`benchmarks/fusion_study.py`](benchmarks/fusion_study.py) learns the dense
+weight on four folds and tests it on the fifth (5-fold cross-validation, so no query is scored by
+a weight it helped pick), for RRF and for min-max score fusion (CC).
+
+| nDCG@10 | dense | RRF equal | RRF tuned | CC equal | CC tuned | dense weight picked (CC) |
+|---|---:|---:|---:|---:|---:|---|
+| SciFact | 0.7127 | 0.7013 | 0.7090 | 0.7267 | 0.7240 | 0.6–0.7 |
+| FiQA | 0.4035 | 0.3504 | 0.4104 | 0.3811 | **0.4139** | 0.7–0.8 |
+| NFCorpus | 0.3455 | 0.3532 | 0.3531 | 0.3506 | 0.3532 | 0.6–0.8 |
+| HotpotQA (1k) | 0.8590 | 0.8454 | 0.8661 | 0.8625 | **0.8700** | 0.6–0.8 |
+| 2Wiki (1k) | 0.7750 | 0.7741 | 0.7789 | 0.7784 | **0.7830** | 0.7 |
+| MuSiQue (1k) | 0.5554 | 0.5735 | 0.5796 | 0.5946 | **0.5983** | 0.6 |
+
+Weighted fusion closes the FiQA gap (0.3504 → 0.4139, +1.05 points over dense, Holm p 0.015)
+and beats dense on every multi-hop set, significantly (Holm p ≤ 0.0006; +4.3 points on MuSiQue).
+On SciFact and NFCorpus the differences are within noise. The
+picked weight sits between 0.6 and 0.8 everywhere, so the service now fuses with CC at a fixed
+dense weight of 0.7 (`NEURALSEARCH_HYBRID_FUSION`, `NEURALSEARCH_HYBRID_DENSE_WEIGHT`). The
+benchmark tables above keep their `hybrid-rrf` rows, which are equal-weight RRF. Run ids and
+every test: [`results/multihop/RUN_2026-12-16.md`](results/multihop/RUN_2026-12-16.md).
+
+```bash
+python benchmarks/fusion_study.py --datasets scifact,fiqa,nfcorpus
+```
+
+### Encoders
+
+Dense retrieval alone, flat index, full test sets for SciFact and NFCorpus, 1,000 questions for
+the multi-hop sets. Same runner type (4 CPU cores, no GPU); p95 includes encoding the query.
+
+| nDCG@10 | params | SciFact | NFCorpus | HotpotQA | 2Wiki | MuSiQue | SciFact p95 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [`bge-small-en-v1.5`](https://huggingface.co/BAAI/bge-small-en-v1.5) (default) | 33M | 0.7127 | 0.3455 | 0.8590 | 0.7750 | 0.5554 | ~140–165 |
+| [`bge-base-en-v1.5`](https://huggingface.co/BAAI/bge-base-en-v1.5) | 110M | 0.7404 | 0.3756 | **0.8756** | 0.7745 | **0.5961** | ~150 |
+| [`e5-base-v2`](https://huggingface.co/intfloat/e5-base-v2) | 110M | 0.7194 | 0.3560 | 0.8691 | **0.7765** | 0.5247 | ~167 |
+| [`bge-large-en-v1.5`](https://huggingface.co/BAAI/bge-large-en-v1.5) | 335M | **0.7463** | **0.3838** | — | — | — | ~353 |
+| [`e5-large-v2`](https://huggingface.co/intfloat/e5-large-v2) | 335M | 0.7222 | 0.3744 | — | — | — | ~410 |
+
+`bge-base` is the best trade on CPU: +2.8 to +4.1 nDCG@10 points over the default on SciFact,
+NFCorpus and MuSiQue at about the same query latency on this runner. `bge-large` adds under one
+more point at more than twice the latency, and `e5-large` trails `bge-base` at almost three times. Equal-weight RRF hybrid falls below dense alone on
+HotpotQA and 2Wiki with every encoder, and on all five sets with `bge-base`, which is why the
+service now uses [weighted fusion](#fusion-weights). Choose an encoder with
+`--model` in the benchmarks or `NEURALSEARCH_MODEL` in the service.
+
+### Reranking cost on CPU
+
+Same 50 hybrid candidates per query, first 100 SciFact test queries, one 4-core runner, no GPU.
+Latency is the reranking step alone ([run notes](results/scifact/RUN_2026-12-16.md#reranking-cost-on-cpu)).
+
+| Reranker | nDCG@10 | mean per query |
+|---|---:|---:|
+| MiniLM-L6 (default) | 0.7232 | 4.3 s |
+| `bge-reranker-base`, fp32 | 0.7469 | 27.5 s |
+| `bge-reranker-base`, int8 | **0.7590** | 11.2 s |
+| `bge-reranker-base`, int8, 256 tokens | 0.6975 | 4.9 s |
+| MiniLM over 50, then int8 `bge-reranker-base` over 20 | 0.7481 | 8.9 s |
+
+Int8 makes the strong reranker about 2.45 times faster with no measured loss; turn it on with
+`NEURALSEARCH_RERANK_INT8=on` (service) or `--rerank-int8` (benchmarks). Shorter inputs cost
+5 points on SciFact's long abstracts. Even with int8, cross-encoder reranking on four CPU cores
+takes seconds per query, so it stays off by default and is meant for batch work or a GPU.
+
+### Answers on the multi-hop sets
+
+A free extractive reader ([`deepset/roberta-base-squad2`](https://huggingface.co/deepset/roberta-base-squad2),
+125M, CPU) reads each system's top five passages ([`benchmarks/reader_eval.py`](benchmarks/reader_eval.py)).
+
+| F1 (%) | HotpotQA | 2Wiki | MuSiQue |
+|---|---:|---:|---:|
+| BM25 | 35.0 | 13.8 | 18.0 |
+| hybrid | 38.5 | 12.9 | 20.9 |
+| graph + query entities | 39.0 | 13.0 | 20.9 |
+| BM25 + Llama-3.3-70B, published | 63.4 | 51.2 | 28.8 |
+
+Hybrid beats BM25 on HotpotQA and MuSiQue (Holm p < 0.01); no graph variant differs from hybrid.
+The reader is the bottleneck: a 70B generative reader on BM25 passages scores 11 to 37 points
+more, and 2Wiki's comparison questions need answers that are not spans. Details:
+[`results/multihop/RUN_2026-12-16.md`](results/multihop/RUN_2026-12-16.md).
 
 ### Answers: citation precision on SciFact
 
@@ -782,7 +892,7 @@ Strings match without regard to case, a list means any of its values, and a
 field a result does not have never matches. Filters apply to the top 1000
 candidates of the ranking (`candidates` in the response says how many were
 read). `router` runs graph expansion only when the top hybrid scores nearly tie
-(see [Query-type routing](#query-type-routing)); `splade` loads only with
+(see [Query routing](#query-routing)); `splade` loads only with
 `NEURALSEARCH_SPLADE=1`.
 
 Under load the service batches query encoding (concurrent requests share one
@@ -816,9 +926,12 @@ the service runs the same check before it loads anything, and warns about
 | `NEURALSEARCH_MODEL` | `bge-small-en-v1.5` | dense encoder; `multilingual-e5-small` for documents that are not in English |
 | `NEURALSEARCH_MODEL_REVISION` | pinned commit | Hugging Face commit, tag or branch for that encoder; the embedding cache is rebuilt when it changes |
 | `NEURALSEARCH_RERANK_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` | cross-encoder for `rerank` mode; `BAAI/bge-reranker-base` ranks SciFact better but takes about 20 s per query on 4 CPU cores, so use it with a GPU |
+| `NEURALSEARCH_RERANK_INT8` | `off` | `on` swaps the reranker's linear layers for int8 on CPU; with `bge-reranker-base` it cut SciFact reranking from 27.5 s to 11.2 s per query with no loss in nDCG@10 (see [Reranking cost on CPU](#reranking-cost-on-cpu)) |
 | `NEURALSEARCH_DEVICE` | `auto` | `cpu`, `cuda` or `auto` |
 | `NEURALSEARCH_TOKENIZER` | `unicode` | words for BM25 and highlights: `unicode` reads every script (accents and case folded, Chinese and Japanese in character pairs); `ascii` keeps only `a-z` and `0-9` |
 | `NEURALSEARCH_DENSE_INDEX` | `auto` | `auto` searches exactly below 50k passages and uses the C++ HNSW above; or force `flat`, `own-hnsw`, `hnswlib`, `faiss-flat`, `faiss-hnsw` |
+| `NEURALSEARCH_HYBRID_FUSION` | `weighted` | how `hybrid` merges BM25 and dense: `weighted` (min-max score fusion) or `rrf` (reciprocal rank fusion); see [Fusion](#fusion-weights) |
+| `NEURALSEARCH_HYBRID_DENSE_WEIGHT` | `0.7` | dense share of the fusion, from 0 (BM25 only) to 1 (dense only); cross-validation picked 0.6 to 0.8 on all six benchmark sets |
 | `NEURALSEARCH_HNSW_M` / `NEURALSEARCH_HNSW_EF_CONSTRUCTION` / `NEURALSEARCH_HNSW_EF` | `32` / `200` / `80` | HNSW graph degree, build effort and search effort (`ef=80` gave recall 1.0 on SciFact) |
 | `NEURALSEARCH_SPLADE` | off | `1` adds the `splade` mode (needs torch, downloads a 440 MB model, covers the start-up corpus only) |
 | `NEURALSEARCH_QUERY_BATCH` | `32` | most queries encoded together when requests arrive at once; `1` turns batching off |
@@ -865,7 +978,7 @@ python scripts/dev.py check --coverage    # lint, format, mypy, suite and covera
 | `docker` | builds the image, then end-to-end checks against a running container: customer corpus, run-time documents, observability, filters and highlights, Nepali and Chinese keyword search, a **load test** ([`load_test.py`](benchmarks/load_test.py): 400 BM25 searches at 16 at a time and 200 hybrid searches at 8, no failures allowed, p95 under 1 s and 3 s) and pinned model revisions |
 
 No model, GPU or dataset download is needed outside the Docker job. In the
-`test` job the suite collects 426 tests: **421 pass and 5 skip**. The skips guard
+`test` job the suite collects 468 tests: **463 pass and 5 skip**. The skips guard
 optional parts that job does not install:
 
 | Skipped | Count | Missing |
@@ -935,7 +1048,14 @@ kept:
 |:---:|---|---|
 | ✅ | Parallel C++ HNSW build | 11.7 s → 1.02 s (hnswlib 0.65 s), recall kept by level-ordered inserts |
 | ✅ | Entity extractor selection (`--graph-extractor`) | `en_core_web_sm` measured; the blank extractor stays the default |
-| ✅ | Query-type routing | beats hybrid and always-graph on nDCG@10 on both sets |
+| ➖ | Query-type routing | ahead on two small sets; on the 1,000-question sets no router beats always-hybrid (see [Query routing](#query-routing)) |
+| ✅ | HippoRAG 2 multi-hop sets | 3 × 1,000 questions with full corpora; BM25 within 3.6 points of the published numbers |
+| ✅ | Title links in the graph | 2Wiki Recall@100 82.1 → 98.0 with no model; top-5 unchanged without a reranker, +1.0 nDCG@10 with one (2Wiki, p 0.0006) and +0.2 on MuSiQue (p 0.0034) |
+| ✅ | Answer EM / F1 on multi-hop | free extractive reader; hybrid beats BM25 on two of three sets, the graph ties (see [Answers on the multi-hop sets](#answers-on-the-multi-hop-sets)) |
+| ✅ | Int8 reranker | `bge-reranker-base` 27.5 s → 11.2 s per query on CPU, nDCG@10 kept (see [Reranking cost on CPU](#reranking-cost-on-cpu)) |
+| ✅ | More encoders | `bge-base`, `bge-large`, `e5-base`, `e5-large` measured on up to five sets (see [Encoders](#encoders)) |
+| ✅ | Weighted fusion | cross-validated dense weight 0.6–0.8 on six sets; FiQA 0.3504 → 0.4139 (dense 0.4035); now the served default (see [Fusion weights](#fusion-weights)) |
+| ✅ | Significance tests | paired bootstrap and randomisation tests, Holm-corrected, in every report table |
 | ✅ | SPLADE learned sparse retrieval | best point estimate on SciFact as an RRF member |
 | ➖ | Snowball stemming for coverage | measured and **not shipped**: it lowers citation precision |
 
@@ -948,7 +1068,6 @@ What is still open and what blocks it. Details are in
 |---|---|---|
 | Incremental ingestion | mostly done | the documents API adds, replaces and deletes at run time; BM25, vectors and the graph change in place and changes survive restarts. The graph keeps edge weights from build time for passages that were already there |
 | Answer faithfulness | blocked on data | a reference question/answer set or a fixed-judge protocol |
-| Fusion weights | open | hybrid loses to dense on FiQA (0.3504 against 0.4035); a weighted RRF tuned on a held-out split, checked on SciFact and FiQA |
 | Graph on FiQA | measured, not worth it yet | a faster or better extractor (`en_core_web_sm` would take about 1.9 hours for +0.001 nDCG) |
 | HNSW thread sweep | open | a synthetic rerun on an idle machine; real SciFact vectors already favour all 20 threads |
 | Late interaction and a larger corpus | idea | a ColBERT-style fusion member; an MS MARCO passage subset behind the same interface |
@@ -1000,9 +1119,11 @@ a paid product.
 | reranking (default) | [`cross-encoder/ms-marco-MiniLM-L-6-v2`](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) |
 | reranking (optional) | [`BAAI/bge-reranker-base`](https://huggingface.co/BAAI/bge-reranker-base) |
 | learned sparse retrieval | [`naver/splade-cocondenser-ensembledistil`](https://huggingface.co/naver/splade-cocondenser-ensembledistil) |
-| other dense options | [`BAAI/bge-base-en-v1.5`](https://huggingface.co/BAAI/bge-base-en-v1.5), [`intfloat/e5-small-v2`](https://huggingface.co/intfloat/e5-small-v2), [`intfloat/multilingual-e5-small`](https://huggingface.co/intfloat/multilingual-e5-small) |
+| other dense options | [`BAAI/bge-base-en-v1.5`](https://huggingface.co/BAAI/bge-base-en-v1.5), [`BAAI/bge-large-en-v1.5`](https://huggingface.co/BAAI/bge-large-en-v1.5), [`intfloat/e5-small-v2`](https://huggingface.co/intfloat/e5-small-v2), [`intfloat/e5-base-v2`](https://huggingface.co/intfloat/e5-base-v2), [`intfloat/e5-large-v2`](https://huggingface.co/intfloat/e5-large-v2), [`intfloat/multilingual-e5-small`](https://huggingface.co/intfloat/multilingual-e5-small) |
+| answer extraction (benchmarks) | [`deepset/roberta-base-squad2`](https://huggingface.co/deepset/roberta-base-squad2) |
+| multi-hop sets | HotpotQA, 2WikiMultihopQA and MuSiQue as released with [HippoRAG 2](https://huggingface.co/datasets/osunlp/HippoRAG_2) |
 | entity extraction (optional) | spaCy [`en_core_web_sm`](https://spacy.io/models/en#en_core_web_sm) |
-| benchmarks | SciFact, FiQA and HotpotQA through [BEIR](https://github.com/beir-cellar/beir) |
+| benchmarks | SciFact, FiQA, NFCorpus and HotpotQA through [BEIR](https://github.com/beir-cellar/beir) |
 
 Your own documents, served through `NEURALSEARCH_CORPUS` or
 `NEURALSEARCH_COLLECTIONS`, need none of the benchmark datasets.

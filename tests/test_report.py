@@ -99,3 +99,31 @@ def test_plots_are_written_when_matplotlib_exists(name, tmp_path):
         )
     assert ok
     assert out.exists()
+
+
+def _with_per_query(record: dict, values: list[float]) -> dict:
+    qids = [f"q{i}" for i in range(len(values))]
+    record["per_query"] = {"qids": qids, "nDCG@10": values}
+    record["metrics"]["nDCG@10"] = sum(values) / len(values)
+    record["metrics"]["Recall@2"] = 0.4
+    record["metrics"]["Recall@5"] = 0.6
+    return record
+
+
+def test_significance_marks_a_clearly_worse_config():
+    best = _with_per_query(make_record("dense", 0), [1.0] * 30)
+    worse = _with_per_query(make_record("bm25", 0), [0.0] * 30)
+    tied = _with_per_query(make_record("hybrid", 0), [1.0] * 29 + [0.9])
+    comparisons = report.significance([worse, best, tied])
+    assert {c.baseline for c in comparisons} == {"dense"}
+    table = report.significance_table(comparisons)
+    assert "| bm25 | -1.0000 |" in table and table.splitlines()[-1].endswith("| ✗ |")
+    assert "| hybrid | -0.0033 |" in table
+    assert "| = |" in table
+    assert "Recall@2" in report.multihop_table([best, worse])
+
+
+def test_significance_needs_two_records_with_per_query_values():
+    assert report.significance([make_record("bm25", 0.5), make_record("dense", 0.6)]) == []
+    assert report.significance_table([]) == ""
+    assert report.multihop_table([make_record("bm25", 0.5)]) == ""

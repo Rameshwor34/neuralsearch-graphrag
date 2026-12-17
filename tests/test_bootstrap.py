@@ -75,10 +75,16 @@ class FakeRunner:
         vectors = self.encoder().encode_passages([TEXTS[i] for i in self.doc_ids])
         return DenseRetriever(self.encoder(), self.doc_ids, vectors, kind, **kwargs)
 
-    def hybrid(self, parts=None, parallel=False) -> HybridRetriever:
+    def hybrid(
+        self, parts=None, parallel=False, fusion="rrf", weights=None, label="hybrid-rrf"
+    ) -> HybridRetriever:
         # Like the real runner: without parts it builds its own flat dense index.
         return HybridRetriever(
-            list(parts) if parts else [self.bm25(), self.dense("flat")], parallel=parallel
+            list(parts) if parts else [self.bm25(), self.dense("flat")],
+            parallel=parallel,
+            fusion=fusion,
+            weights=weights,
+            label=label,
         )
 
     def rerank(self, base, depth=50):
@@ -108,6 +114,28 @@ def test_hybrid_fuses_the_served_dense_index(runner):
     assert any(part is served_dense for part in inner.retrievers)
 
 
+def _inner_hybrid(service):
+    hybrid = service.retrievers["hybrid"]
+    return hybrid.__dict__.get("_inner", hybrid)
+
+
+def test_hybrid_uses_weighted_fusion_by_default(runner):
+    service = bootstrap.build_service(dataset="fake", include_graph=False, include_rerank=False)
+    inner = _inner_hybrid(service)
+    assert inner.fusion == "weighted"
+    assert inner.weights == pytest.approx([0.3, 0.7])
+
+
+def test_hybrid_fusion_settings_reach_the_retriever(runner, monkeypatch):
+    monkeypatch.setenv("NEURALSEARCH_HYBRID_FUSION", "rrf")
+    monkeypatch.setenv("NEURALSEARCH_HYBRID_DENSE_WEIGHT", "0.5")
+    service = bootstrap.build_service(dataset="fake", include_graph=False, include_rerank=False)
+    inner = _inner_hybrid(service)
+    assert inner.fusion == "rrf"
+    assert inner.weights == pytest.approx([0.5, 0.5])
+    assert service.retrievers["hybrid"].search("toaster warranty", k=3)
+
+
 def test_documents_added_at_run_time_reach_hybrid_through_dense(runner):
     service = bootstrap.build_service(dataset="fake", include_graph=False, include_rerank=False)
     service.add_documents([NewDocument(id="t1", text="Toaster warranty lasts two years.")])
@@ -129,3 +157,8 @@ def test_rerank_model_setting_reaches_the_runner(runner, monkeypatch):
     monkeypatch.setenv("NEURALSEARCH_RERANK_MODEL", "BAAI/bge-reranker-base")
     bootstrap.build_service(dataset="fake", include_graph=False, include_rerank=False)
     assert built[-1].options["rerank_model"] == "BAAI/bge-reranker-base"
+    assert built[-1].options["rerank_int8"] is False
+
+    monkeypatch.setenv("NEURALSEARCH_RERANK_INT8", "on")
+    bootstrap.build_service(dataset="fake", include_graph=False, include_rerank=False)
+    assert built[-1].options["rerank_int8"] is True

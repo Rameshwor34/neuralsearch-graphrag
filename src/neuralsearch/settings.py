@@ -108,6 +108,14 @@ SETTINGS: tuple[Setting, ...] = (
         "models",
     ),
     _s(
+        "RERANK_INT8",
+        "off",
+        "bool",
+        "int8 linear layers in the reranker on CPU; cut bge-reranker-base from 27.5 s to "
+        "11.2 s per query on SciFact with no loss in nDCG@10",
+        "models",
+    ),
+    _s(
         "DEVICE",
         "auto",
         "choice",
@@ -130,6 +138,25 @@ SETTINGS: tuple[Setting, ...] = (
         "BM25 and highlight words: unicode keeps every script; ascii keeps only a-z and 0-9",
         "models",
         choices=("unicode", "ascii"),
+    ),
+    _s(
+        "HYBRID_FUSION",
+        "weighted",
+        "choice",
+        "how hybrid mode merges BM25 and dense: weighted (min-max score fusion, "
+        "measured default) or rrf (reciprocal rank fusion)",
+        "models",
+        choices=("weighted", "rrf"),
+    ),
+    _s(
+        "HYBRID_DENSE_WEIGHT",
+        "0.7",
+        "float",
+        "dense share of the hybrid fusion (0 is BM25 only, 1 is dense only); "
+        "0.6 to 0.8 won on all six benchmark sets",
+        "models",
+        minimum=0.0,
+        maximum=1.0,
     ),
     _s("HNSW_M", "32", "int", "HNSW graph degree", "models", minimum=2),
     _s("HNSW_EF_CONSTRUCTION", "200", "int", "HNSW build effort", "models", minimum=1),

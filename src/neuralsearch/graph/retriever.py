@@ -5,6 +5,12 @@ is *walk*: "which drug treats the disease that X causes" needs two passages that
 share no query terms. The graph supplies that walk. We personalise PageRank on
 the k-hop neighbourhood of the seed passages and fuse the graph ranking back
 into the seed ranking with RRF.
+
+With ``query_entity_weight > 0`` the walk also starts from the query's own
+entities, as HippoRAG does: every entity the extractor finds in the query that
+is a node of the graph gets a share of the restart mass, weighted by its
+specificity ``1 / degree`` so a rare bridge entity outweighs a common one. The
+default of 0 keeps the recorded ``graph-hybrid-ppr`` numbers unchanged.
 """
 
 from __future__ import annotations
@@ -15,6 +21,7 @@ import networkx as nx
 
 from neuralsearch.graph.build import (
     EntityPassageGraph,
+    entity_node,
     is_passage,
     passage_node,
     strip_prefix,
@@ -41,7 +48,11 @@ class GraphRetriever:
         weight: float = 0.7,
         extractor: EntityExtractor | None = None,
         label: str | None = None,
+        query_entity_weight: float = 0.0,
     ) -> None:
+        if not 0.0 <= query_entity_weight < 1.0:
+            raise ValueError("query_entity_weight must be in [0, 1)")
+        self.query_entity_weight = query_entity_weight
         self.graph_obj = graph_obj
         self.base = base
         self.hops = max(1, hops)
@@ -55,7 +66,19 @@ class GraphRetriever:
             self.name = label
 
     # ------------------------------------------------------------------ search
-    def _graph_ranking(self, seed_hits: list[tuple[str, float]]) -> list[tuple[str, float]]:
+    def query_entity_nodes(self, query: str) -> dict[str, float]:
+        """Graph entity nodes named in the query, weighted by ``1 / degree``."""
+        graph = self.graph_obj.graph
+        weights: dict[str, float] = {}
+        for entity in self.extractor.extract(query):
+            node = entity_node(normalise_entity(entity) or entity)
+            if node in graph:
+                weights[node] = 1.0 / max(1, graph.degree(node))
+        return weights
+
+    def _graph_ranking(
+        self, seed_hits: list[tuple[str, float]], query: str | None = None
+    ) -> list[tuple[str, float]]:
         graph = self.graph_obj.graph
         if not seed_hits:
             return []
@@ -67,6 +90,19 @@ class GraphRetriever:
             personalisation[node] = personalisation.get(node, 0.0) + 1.0 / (rank + 1)
         if not personalisation:
             return []
+        if query and self.query_entity_weight > 0:
+            entities = self.query_entity_nodes(query)
+            if entities:
+                # Split the restart mass: (1 - w) on seed passages, w on entities.
+                seed_total = sum(personalisation.values())
+                entity_total = sum(entities.values())
+                w = self.query_entity_weight
+                personalisation = {n: (1 - w) * v / seed_total for n, v in personalisation.items()}
+                for node, value in entities.items():
+                    personalisation[node] = (
+                        personalisation.get(node, 0.0) + w * value / entity_total
+                    )
+                frontier = frontier + list(entities)
 
         # Restrict PageRank to the k-hop neighbourhood: cheaper and on-topic.
         neighbourhood: set[str] = set(frontier)
@@ -94,9 +130,11 @@ class GraphRetriever:
         passages.sort(key=lambda kv: -kv[1])
         return passages
 
-    def expand(self, seeds: list[tuple[str, float]], k: int = 100) -> list[tuple[str, float]]:
-        """Fuse a seed ranking with the graph walk from those seeds."""
-        graph_rank = self._graph_ranking(seeds)
+    def expand(
+        self, seeds: list[tuple[str, float]], k: int = 100, query: str | None = None
+    ) -> list[tuple[str, float]]:
+        """Fuse a seed ranking with the graph walk from those seeds (and the query's entities)."""
+        graph_rank = self._graph_ranking(seeds, query)
         if not graph_rank:
             return seeds[:k]
         return reciprocal_rank_fusion(
@@ -105,7 +143,7 @@ class GraphRetriever:
 
     def search(self, query: str, k: int = 100) -> list[tuple[str, float]]:
         seeds = self.base.search(query, k=max(self.seed_k, k))
-        return self.expand(seeds, k=k)
+        return self.expand(seeds, k=k, query=query)
 
     # ----------------------------------------------------------------- explain
     def bridging_path(

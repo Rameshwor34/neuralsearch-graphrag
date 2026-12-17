@@ -169,3 +169,50 @@ def test_bridging_path():
     )
     path = retriever.bridging_path("d2", "d4")
     assert path is None or path[0].startswith("passage:")
+
+
+def test_query_entities_seed_the_walk(graph_obj):
+    from neuralsearch.graph.retriever import GraphRetriever
+
+    extractor = EntityExtractor(backend="regex")
+    nodes = GraphRetriever(graph_obj, _StubRetriever([]), extractor=extractor).query_entity_nodes(
+        "What does Metformin treat?"
+    )
+    plain = GraphRetriever(graph_obj, _StubRetriever([("d1", 1.0)]), seed_k=1, extractor=extractor)
+    seeded = GraphRetriever(
+        graph_obj,
+        _StubRetriever([("d1", 1.0)]),
+        seed_k=1,
+        extractor=extractor,
+        query_entity_weight=0.5,
+    )
+    query = "What does Metformin treat?"
+    if nodes:  # the regex backend finds "metformin" in the graph
+        assert all(0 < w <= 1 for w in nodes.values())
+        before = [doc for doc, _ in plain.search(query, k=5)]
+        after = [doc for doc, _ in seeded.search(query, k=5)]
+        assert "d3" in after and (
+            after.index("d3") <= before.index("d3") if "d3" in before else True
+        )
+    with pytest.raises(ValueError):
+        GraphRetriever(graph_obj, _StubRetriever([]), query_entity_weight=1.0)
+
+
+def test_title_links_connect_a_mention_to_the_named_passage():
+    docs = {
+        "a": "Pierre Curie shared the prize with Marie Curie in 1903.",
+        "b": "She was born in Warsaw and studied in Paris.",
+        "c": "Rome is the capital of Italy.",
+        "d": "Lisbon is the capital of Portugal.",
+        "e": "Oslo is the capital of Norway.",
+        "f": "Bern is the capital of Switzerland.",
+        "g": "Vienna is the capital of Austria.",
+        "h": "Madrid is the capital of Spain.",
+    }
+    titles = {"a": "Pierre Curie", "b": "Marie Curie"}
+    extractor = EntityExtractor(backend="regex")
+    plain = build_graph(docs, extractor=extractor, progress=False)
+    linked = build_graph(docs, extractor=extractor, progress=False, titles=titles)
+    assert "b" not in plain.passages_for("marie curie")
+    assert set(linked.passages_for("marie curie")) == {"a", "b"}
+    assert "marie curie" in linked.entities_for("b")

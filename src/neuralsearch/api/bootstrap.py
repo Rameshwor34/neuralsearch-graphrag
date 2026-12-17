@@ -124,6 +124,7 @@ def build_service(
         device=device,
         tokenizer=cfg.value("NEURALSEARCH_TOKENIZER"),
         rerank_model=cfg.value("NEURALSEARCH_RERANK_MODEL"),
+        rerank_int8=cfg.value("NEURALSEARCH_RERANK_INT8"),
     )
     retrievers: dict[str, Any] = {}
     disabled: dict[str, str] = {}
@@ -179,8 +180,20 @@ def build_service(
     dense = load("dense", build_dense)
     # Fuse the very retrievers served above, so hybrid uses the chosen dense
     # index and sees documents added at run time.
+    alpha = cfg.value("NEURALSEARCH_HYBRID_DENSE_WEIGHT")
+    fusion = cfg.value("NEURALSEARCH_HYBRID_FUSION")
     hybrid = load(
-        "hybrid", lambda: runner.hybrid(parts=[bm25, dense], parallel=True), needs=("bm25", "dense")
+        "hybrid",
+        lambda: runner.hybrid(
+            parts=[bm25, dense],
+            parallel=True,
+            fusion=fusion,
+            # Weight BM25 and dense; the fusion study (results/fusion) picked
+            # 0.6 to 0.8 for dense on every set, and plain RRF lost on FiQA.
+            weights=[1.0 - alpha, alpha],
+            label=f"hybrid-{fusion}",
+        ),
+        needs=("bm25", "dense"),
     )
     base_mode = "hybrid" if hybrid is not None else "bm25"
     base: Any = retrievers.get(base_mode)

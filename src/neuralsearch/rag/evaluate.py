@@ -19,6 +19,11 @@ So this module scores four things per query:
   matters for model-written answers.
 * latency of the whole answer call, which includes retrieval.
 
+Where the dataset ships reference answers (the multi-hop sets built by
+``scripts/prepare_multihop.py``), each row also gets exact match, token F1 and
+containment of the answer text, and ``answer_in_evidence``: whether a reference
+answer occurs in the numbered passages at all (:mod:`neuralsearch.eval.answers`).
+
 Faithfulness here is lexical. It catches invented facts and planted
 instructions followed, not a reversal of meaning in the passage's own words.
 """
@@ -29,18 +34,24 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from neuralsearch.eval.answers import answer_in_text
+from neuralsearch.eval.answers import score as answer_score
 from neuralsearch.rag.answer import Answer
 
 
-def score_answer(answer: Answer, qrels: Mapping[str, int]) -> dict[str, Any]:
-    """Score one answer against the relevance judgments of its query."""
+def score_answer(
+    answer: Answer,
+    qrels: Mapping[str, int],
+    gold_answers: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Score one answer against the relevance judgments and, if given, reference answers."""
     relevant = {doc_id for doc_id, grade in qrels.items() if grade > 0}
     evidence_ids = [item.doc_id for item in answer.evidence]
     cited_ids = [
         item.doc_id for item in answer.evidence if item.marker in set(answer.cited) and item.doc_id
     ]
     cited_relevant = sum(1 for doc_id in cited_ids if doc_id in relevant)
-    return {
+    row: dict[str, Any] = {
         "query": answer.query,
         "mode": answer.mode,
         "method": answer.method,
@@ -56,6 +67,13 @@ def score_answer(answer: Answer, qrels: Mapping[str, int]) -> dict[str, Any]:
         "withheld": sum(1 for item in answer.evidence if item.suspicious),
         "latency_ms": round(answer.latency_ms, 3),
     }
+    if gold_answers:
+        prediction = "" if answer.insufficient else answer.answer
+        row.update(answer_score(prediction, gold_answers))
+        row["answer_in_evidence"] = answer_in_text(
+            gold_answers, [item.text for item in answer.evidence]
+        )
+    return row
 
 
 def percentiles(values: Sequence[float], points: Sequence[float] = (50, 95)) -> dict[str, float]:
@@ -98,6 +116,21 @@ def summarise(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "passages_withheld": sum(row.get("withheld", 0) for row in rows),
         "latency": percentiles([row["latency_ms"] for row in rows]),
         "methods": _counts(row["method"] for row in rows),
+        **_answer_summary(rows),
+    }
+
+
+def _answer_summary(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Means of the reference-answer metrics over the rows that have them."""
+    scored = [row for row in rows if "em" in row]
+    if not scored:
+        return {}
+    return {
+        "answer_queries": len(scored),
+        "exact_match": _mean([row["em"] for row in scored]),
+        "f1": _mean([row["f1"] for row in scored]),
+        "answer_contained": _mean([row["contains"] for row in scored]),
+        "answer_in_evidence_rate": _mean([float(row["answer_in_evidence"]) for row in scored]),
     }
 
 

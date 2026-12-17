@@ -69,16 +69,25 @@ def mrr_at_k(run_scores: Mapping[str, float], qrels: Mapping[str, int], k: int =
     return 0.0
 
 
-def evaluate(
+#: Recall cut-offs reported for every run. Recall@2 and Recall@5 are the
+#: standard multi-hop retrieval metrics (two supporting paragraphs per question).
+EXTRA_RECALL = (2, 5)
+
+#: Per-query values kept in every result record, for paired significance tests.
+PER_QUERY_KEYS = ("nDCG@10", "Recall@2", "Recall@5", "Recall@100", "MRR@10")
+
+
+def per_query_metrics(
     run: Run,
     qrels: Qrels,
     k_values: Sequence[int] = DEFAULT_K,
-) -> dict[str, float]:
-    """Mean metric values over all queries that have judged relevant documents.
+) -> dict[str, dict[str, float]]:
+    """Every metric for every query that has a judged relevant document.
 
-    ``run[qid][doc_id] = score`` and ``qrels[qid][doc_id] = relevance``.
+    A query the retriever returned nothing for scores zero; a query with no
+    relevant judgement is left out, as in ``pytrec_eval``.
     """
-    per_query: list[dict[str, float]] = []
+    out: dict[str, dict[str, float]] = {}
     for qid, qrel in qrels.items():
         if not any(rel > 0 for rel in qrel.values()):
             continue
@@ -88,16 +97,45 @@ def evaluate(
             row[f"nDCG@{k}"] = ndcg_at_k(scores, qrel, k)
             row[f"Recall@{k}"] = recall_at_k(scores, qrel, k)
             row[f"MRR@{k}"] = mrr_at_k(scores, qrel, k)
+        for k in EXTRA_RECALL:
+            row.setdefault(f"Recall@{k}", recall_at_k(scores, qrel, k))
         row["P@10"] = precision_at_k(scores, qrel, 10)
-        per_query.append(row)
+        out[qid] = row
+    return out
 
-    if not per_query:
+
+def evaluate(
+    run: Run,
+    qrels: Qrels,
+    k_values: Sequence[int] = DEFAULT_K,
+) -> dict[str, float]:
+    """Mean metric values over all queries that have judged relevant documents.
+
+    ``run[qid][doc_id] = score`` and ``qrels[qid][doc_id] = relevance``.
+    """
+    rows = list(per_query_metrics(run, qrels, k_values).values())
+    if not rows:
         return {"queries": 0}
     metrics: dict[str, float] = {}
-    for key in per_query[0]:
-        metrics[key] = sum(row[key] for row in per_query) / len(per_query)
-    metrics["queries"] = float(len(per_query))
+    for key in rows[0]:
+        metrics[key] = sum(row[key] for row in rows) / len(rows)
+    metrics["queries"] = float(len(rows))
     return {key: (round(value, 4) if key != "queries" else value) for key, value in metrics.items()}
+
+
+def compact_per_query(
+    per_query: Mapping[str, Mapping[str, float]],
+    keys: Sequence[str] = PER_QUERY_KEYS,
+) -> dict[str, list[float]]:
+    """Per-query values as ``{metric: [value per query]}`` plus the query ids.
+
+    Rounded to six places so a record for a thousand queries stays small.
+    """
+    qids = sorted(per_query)
+    out: dict[str, list[Any]] = {"qids": qids}
+    for key in keys:
+        out[key] = [round(float(per_query[q].get(key, 0.0)), 6) for q in qids]
+    return out
 
 
 def percentile(values: Sequence[float], pct: float) -> float:

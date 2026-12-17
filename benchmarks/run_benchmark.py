@@ -35,6 +35,7 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
         graph_extractor=args.graph_extractor,
         graph_model=args.graph_model,
         rerank_model=args.rerank_model,
+        rerank_int8=args.rerank_int8,
     )
     print(
         f"  {len(runner.doc_ids)} docs, {len(runner.query_ids)} queries, "
@@ -74,7 +75,7 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
 
     if "hybrid" in args.modes:
         hybrid = runner.hybrid()
-        runner.run(hybrid, "hybrid-rrf")
+        runner.run(hybrid, hybrid.name)  # carries the encoder when it is not the default
         if "rerank" in args.modes:
             # A non-default reranker gets its own label so the recorded
             # default row is never overwritten.
@@ -85,7 +86,29 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
 
     if "graph" in args.modes and not args.skip_graph:
         try:
-            runner.run(runner.graph(runner.hybrid()), "graph-hybrid-ppr")
+            graph_base = runner.graph(runner.hybrid())
+            runner.run(graph_base, "graph-hybrid-ppr")
+            if "rerank" in args.modes:
+                # The graph mainly widens the candidate pool (Recall@100), so the
+                # fair test is the same reranker over both pools.
+                label = "graph-hybrid-ppr-rerank"
+                if args.rerank_model:
+                    label += "-" + args.rerank_model.split("/")[-1]
+                runner.run(runner.rerank(graph_base, depth=args.rerank_depth, label=label), label)
+            if args.query_entities > 0:
+                label = "graph-hybrid-ppr-qe"
+                graph = runner.graph(runner.hybrid(), label=label)
+                graph.query_entity_weight = args.query_entities
+                runner.run(graph, label)
+            if args.title_links:
+                label = "graph-hybrid-ppr-tl"
+                linked = runner.graph(runner.hybrid(), label=label, title_links=True)
+                runner.run(linked, label)
+                if "rerank" in args.modes:
+                    label = "graph-hybrid-ppr-tl-rerank"
+                    if args.rerank_model:
+                        label += "-" + args.rerank_model.split("/")[-1]
+                    runner.run(runner.rerank(linked, depth=args.rerank_depth, label=label), label)
         except Exception as exc:  # graph build is the most fragile stage
             print(f"  graph mode failed: {exc}")
 
@@ -143,6 +166,17 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument("--graph-model", default="en_core_web_sm")
+    parser.add_argument(
+        "--query-entities",
+        type=float,
+        default=0.0,
+        help="also run graph-hybrid-ppr-qe, giving query entities this share of the PPR seed mass",
+    )
+    parser.add_argument(
+        "--title-links",
+        action="store_true",
+        help="also run graph-hybrid-ppr-tl, with every passage linked to its title entity",
+    )
     parser.add_argument("--sweep", action="store_true", help="run the recall-vs-QPS sweep")
     parser.add_argument("--sweep-queries", type=int, default=100)
     parser.add_argument("--efs", type=int, nargs="+", default=[10, 20, 40, 80, 160, 320])
@@ -154,6 +188,11 @@ def main(argv: list[str] | None = None) -> int:
         "--rerank-model",
         default=None,
         help="cross-encoder to rerank with (default cross-encoder/ms-marco-MiniLM-L-6-v2)",
+    )
+    parser.add_argument(
+        "--rerank-int8",
+        action="store_true",
+        help="int8 linear layers in the reranker (CPU only)",
     )
     args = parser.parse_args(argv)
 

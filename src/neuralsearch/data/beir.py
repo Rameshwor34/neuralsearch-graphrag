@@ -55,6 +55,8 @@ class BEIRDataset:
     split: str = "test"
     root: Path | None = None
     meta: dict[str, str] = field(default_factory=dict)
+    # Reference answers by query id, where the set has them (multi-hop sets).
+    answers: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def corpus_ids(self) -> list[str]:
@@ -209,6 +211,16 @@ def load_queries(path: Path) -> dict[str, str]:
     return {str(row["_id"]): row["text"] for row in _read_jsonl(path)}
 
 
+def load_answers(path: Path) -> dict[str, list[str]]:
+    """Reference answers kept in ``metadata.answers`` (our multi-hop sets)."""
+    answers: dict[str, list[str]] = {}
+    for row in _read_jsonl(path):
+        found = (row.get("metadata") or {}).get("answers")
+        if found:
+            answers[str(row["_id"])] = [str(a) for a in found]
+    return answers
+
+
 def load_qrels(path: Path) -> dict[str, dict[str, int]]:
     qrels: dict[str, dict[str, int]] = {}
     with path.open("r", encoding="utf-8") as handle:
@@ -243,6 +255,7 @@ def load_beir(
     corpus = load_corpus(root / "corpus.jsonl")
     queries_path = root / "queries.jsonl"
     queries = load_queries(queries_path) if queries_path.exists() else {}
+    answers = load_answers(queries_path) if queries_path.exists() else {}
     qrels_dir = root / "qrels"
     qrels_path = qrels_dir / f"{split}.tsv"
     if not qrels_path.exists():
@@ -260,4 +273,5 @@ def load_beir(
         split=split,
         root=root,
         meta={"qrels_file": str(qrels_path.name)},
+        answers=answers,
     )

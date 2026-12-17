@@ -19,6 +19,7 @@ from neuralsearch.config import DEFAULT_SEED, RESULTS_DIR, set_seed
 from neuralsearch.data.beir import BEIRDataset, load_beir
 from neuralsearch.dense.encoder import Encoder
 from neuralsearch.dense.retriever import DenseRetriever
+from neuralsearch.eval.answers import answer_recall
 from neuralsearch.hybrid.retriever import HybridRetriever
 from neuralsearch.lexical.bm25 import BM25Config
 from neuralsearch.lexical.retriever import BM25Retriever
@@ -33,6 +34,8 @@ from neuralsearch.retrieval import Retriever, RunOutcome, evaluate_retriever, sa
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_ENCODER = "bge-small-en-v1.5"
+
 
 class BenchmarkRunner:
     """Holds the dataset and the lazy caches used by all configurations."""
@@ -40,7 +43,7 @@ class BenchmarkRunner:
     def __init__(
         self,
         dataset: str | BEIRDataset,
-        model: str = "bge-small-en-v1.5",
+        model: str = DEFAULT_ENCODER,
         device: str = "auto",
         limit_queries: int | None = None,
         max_docs: int | None = None,
@@ -51,6 +54,7 @@ class BenchmarkRunner:
         graph_model: str = "en_core_web_sm",
         tokenizer: TokenizerName = "unicode",
         rerank_model: str | None = None,
+        rerank_int8: bool = False,
     ) -> None:
         set_seed(seed)
         self.seed = seed
@@ -70,6 +74,7 @@ class BenchmarkRunner:
         self.graph_model = graph_model
         self.tokenizer: TokenizerName = tokenizer
         self.rerank_model = rerank_model
+        self.rerank_int8 = rerank_int8
 
         self.doc_ids, self.doc_texts = self.dataset.corpus_texts()
         if max_docs is not None:
@@ -88,7 +93,7 @@ class BenchmarkRunner:
         self._splade_encoders: dict[tuple[str, int], SpladeEncoder] = {}
         self._splade_matrices: dict[tuple[str, str, int], tuple[Any, float]] = {}
         self._reranker: Any = None
-        self._graphs: dict[tuple[str, str], Any] = {}
+        self._graphs: dict[tuple[str, str, bool], Any] = {}
         self.records: list[dict[str, Any]] = []
         self.build_log: list[dict[str, Any]] = []
 
@@ -143,6 +148,9 @@ class BenchmarkRunner:
         dense retriever are built. The API passes the ones it already serves,
         so the hybrid mode shares their index (and sees documents added later).
         """
+        if label == "hybrid-rrf" and self.model != DEFAULT_ENCODER:
+            # Records are saved by config name; keep each encoder's hybrid row.
+            label = f"hybrid-rrf-{self.model}"
         return HybridRetriever(
             list(parts) if parts is not None else [self.bm25(), self.dense("flat")],
             k_rrf=k_rrf,
@@ -187,10 +195,10 @@ class BenchmarkRunner:
         if self._reranker is None:
             from neuralsearch.rerank.cross_encoder import CrossEncoderReranker
 
+            options: dict[str, Any] = {"device": self.device, "quantize": self.rerank_int8}
             if self.rerank_model:
-                self._reranker = CrossEncoderReranker(model=self.rerank_model, device=self.device)
-            else:
-                self._reranker = CrossEncoderReranker(device=self.device)
+                options["model"] = self.rerank_model
+            self._reranker = CrossEncoderReranker(**options)
         return self._reranker
 
     def rerank(self, base: Retriever, depth: int = 50, label: str = "hybrid-rrf-rerank") -> Any:
@@ -211,6 +219,7 @@ class BenchmarkRunner:
         label: str = "graph-hybrid-ppr",
         extractor: str | None = None,
         model: str | None = None,
+        title_links: bool = False,
     ) -> Any:
         """Graph retrieval over a cached entity-passage graph.
 
@@ -219,6 +228,9 @@ class BenchmarkRunner:
         so recorded graph numbers reproduce whether or not ``en_core_web_sm`` is
         installed. The cache file is keyed by the resolved backend and model, so
         switching extractors never silently reuses another graph.
+
+        ``title_links`` links every passage to the entity that names it (its
+        title), so mentions of an article's subject lead to that article.
         """
         from neuralsearch.config import CACHE_DIR
         from neuralsearch.graph.build import (
@@ -234,10 +246,11 @@ class BenchmarkRunner:
         model_name = model or self.graph_model
         candidate = EntityExtractor(backend=preferred, model=model_name)
         loaded = candidate.loaded_backend
-        key = (loaded, model_name)
+        key = (loaded, model_name, title_links)
         if key not in self._graphs:
             safe_model = "".join(c if c.isalnum() or c in "-_" else "_" for c in model_name)
-            cache_name = f"{self.name}-{len(self.doc_ids)}-{loaded}-{safe_model}.json.gz"
+            suffix = "-titles" if title_links else ""
+            cache_name = f"{self.name}-{len(self.doc_ids)}-{loaded}-{safe_model}{suffix}.json.gz"
             cache = CACHE_DIR / "graphs" / cache_name
             graph_obj = None
             if cache.exists():
@@ -246,14 +259,22 @@ class BenchmarkRunner:
                 except GraphCacheError as exc:
                     logger.warning("rebuilding the graph: %s", exc)
             if graph_obj is None:
-                graph_obj = build_graph(self.text_by_id, extractor=candidate, progress=True)
+                titles = None
+                if title_links:
+                    titles = {
+                        doc_id: self.dataset.corpus[doc_id].get("title", "")
+                        for doc_id in self.doc_ids
+                    }
+                graph_obj = build_graph(
+                    self.text_by_id, extractor=candidate, progress=True, titles=titles
+                )
                 try:
                     save_graph(graph_obj, str(cache))
                 except OSError:  # pragma: no cover - cache is best effort
                     pass
             self._graphs[key] = graph_obj
             self.build_log.append(
-                {"config": f"graph-{loaded}", "build_time_s": graph_obj.build_time_s}
+                {"config": f"graph-{loaded}{suffix}", "build_time_s": graph_obj.build_time_s}
             )
         return GraphRetriever(self._graphs[key], base=base, hops=hops, label=label)
 
@@ -274,6 +295,8 @@ class BenchmarkRunner:
             progress=progress,
         )
         record = outcome.record(self.qrels, seed=self.seed, notes=notes)
+        if self.dataset.answers:
+            self._add_answer_recall(record, outcome.run)
         record["documents"] = len(self.doc_ids)
         record["query_count"] = len(self.query_ids)
         record["encoder"] = self.model
@@ -283,9 +306,29 @@ class BenchmarkRunner:
         metrics = record["metrics"]
         print(
             f"  [{record['config']:<32}] nDCG@10={metrics.get('nDCG@10', 0):.4f} "
+            f"R@2={metrics.get('Recall@2', 0):.4f} R@5={metrics.get('Recall@5', 0):.4f} "
             f"R@100={metrics.get('Recall@100', 0):.4f} p95={record['latency']['p95_ms']:.1f}ms"
         )
         return record
+
+    def _add_answer_recall(
+        self, record: dict[str, Any], run: dict[str, dict[str, float]], ks: Sequence[int] = (5, 10)
+    ) -> None:
+        """Share of questions whose reference answer occurs in the top-k passages."""
+        answers = self.dataset.answers
+        qids = sorted(qid for qid in run if qid in answers)
+        if not qids:
+            return
+        per_query: dict[str, list[float]] = {f"AnswerRecall@{k}": [] for k in ks}
+        for qid in qids:
+            ranked = sorted(run[qid].items(), key=lambda item: -item[1])
+            texts = [self.text_by_id.get(doc_id, "") for doc_id, _ in ranked[: max(ks)]]
+            for k in ks:
+                per_query[f"AnswerRecall@{k}"].append(answer_recall(answers[qid], texts, k))
+        for name, values in per_query.items():
+            record["metrics"][name] = round(sum(values) / len(values), 6)
+        record["answer_recall_qids"] = qids
+        record["answer_recall_per_query"] = per_query
 
     # ---------------------------------------------------------------- sweeps
     def hnsw_sweep(

@@ -62,6 +62,18 @@ SPECS: dict[str, ModelSpec] = {
     "bge-base-en-v1.5": ModelSpec(
         hf_name="BAAI/bge-base-en-v1.5", dim=768, query_prefix=BGE_QUERY_INSTRUCTION
     ),
+    "bge-large-en-v1.5": ModelSpec(
+        hf_name="BAAI/bge-large-en-v1.5", dim=1024, query_prefix=BGE_QUERY_INSTRUCTION
+    ),
+    "e5-base-v2": ModelSpec(
+        hf_name="intfloat/e5-base-v2", dim=768, query_prefix="query: ", passage_prefix="passage: "
+    ),
+    "e5-large-v2": ModelSpec(
+        hf_name="intfloat/e5-large-v2",
+        dim=1024,
+        query_prefix="query: ",
+        passage_prefix="passage: ",
+    ),
     # About 100 languages, including Nepali, Hindi, Chinese and Arabic; a
     # query in one language finds passages in another.
     "multilingual-e5-small": ModelSpec(

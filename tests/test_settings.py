@@ -22,7 +22,8 @@ def env(**values: str) -> dict[str, str]:
 def test_every_variable_the_code_reads_is_registered():
     used = set()
     for path in (ROOT / "src" / "neuralsearch").rglob("*.py"):
-        used |= set(re.findall(r"NEURALSEARCH_[A-Z_]+[A-Z]", path.read_text(encoding="utf-8")))
+        text = path.read_text(encoding="utf-8")
+        used |= set(re.findall(r"NEURALSEARCH_[A-Z0-9_]+[A-Z0-9]", text))
     missing = sorted(used - set(cfg.BY_NAME))
     assert not missing, f"read in code but not in neuralsearch.settings: {missing}"
 
