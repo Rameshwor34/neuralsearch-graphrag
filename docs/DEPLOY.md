@@ -17,7 +17,8 @@ cached in the `ns-cache` volume. The cache holds data only (NumPy arrays read
 with `allow_pickle=False` and gzipped JSON for the graph), so a cache volume
 shared with or restored from somewhere else cannot run code in the container. A
 damaged or foreign cache file is rebuilt, not trusted; graph caches from before
-this format (`*.pkl`) are ignored and can be deleted.
+this format (`*.pkl`) and version 1 graph JSON files are ignored, rebuilt and
+rewritten in the current format.
 
 How the image is built (`docker/Dockerfile`):
 

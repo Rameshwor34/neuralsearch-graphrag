@@ -122,8 +122,29 @@ checks this over random changes in both IDF modes), and ties go to the passage
 indexed first, so the ranking matches too. On a synthetic 50,000-document
 corpus one add takes 2.2 ms and one removal 6.1 ms; a rebuild takes 5.2 s.
 
-Still open: the graph keeps edge weights from build time for existing passages.
-Success: the graph ranks a fixed query set the same as a full rebuild.
+Done: the graph's edge weights are now recomputed from cached per-passage
+entity counts on every add, remove or replace, so the graph ranks a fixed query
+set the same as a full rebuild (`benchmarks/evaluate_graph_incremental.py`,
+`results/scifact/graph_incremental.json`). On SciFact, after adding 3 passages
+(103 structural entries changed, 0.0862 %), removing 5 (137 entries, 0.1147 %)
+and replacing 2 (5 entries, 0.0042 %) for 5,178 live passages (blank extractor,
+BM25 seeds), all 45,100 nodes, 74,229 edges and weights match a cold rebuild
+with a maximum weight delta of 0.0, the dropped-entity set is identical, and all
+300 graph rankings match at top-10 and top-100 (nDCG@10 0.6581, Recall@100
+0.8863, delta 0.0). An add takes 0.231 s for 3 passages, a remove 0.290 s for 5,
+and a single-pass replace (`update_passages`) 0.204 s for 2, against a 4.384 s
+cold rebuild. The cache stores 74,229 per-passage entity counts across 5,178
+passages and moved to format version 2; version 1 caches are refused and rebuilt
+once. Tests in `tests/test_graph_incremental.py` and `tests/test_documents.py`
+cover random add/remove/replace sequences, entities dropping out and reviving as
+the document-frequency cap changes, isolated passages, `LiveIndex` batch
+updates, and cache/log replay round trips.
+
+Work left: the per-change recompute walks all cached passages, which is cheap
+at 5k passages and measured above; a corpus orders of magnitude larger would
+need dirty-entity updates or a columnar count cache. Title-link graphs are built
+offline for the multi-hop benchmark and are not updated incrementally through
+the documents API.
 
 ## Housekeeping
 

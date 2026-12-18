@@ -217,7 +217,8 @@ def plot_ablation(ablations: list[dict], out: Path) -> bool:
     axes[1].set_ylabel("nDCG@10")
     for axis in axes:
         axis.grid(alpha=0.3)
-        axis.legend(fontsize=8)
+        if axis.get_legend_handles_labels()[0]:
+            axis.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(out, dpi=160)
     plt.close(fig)

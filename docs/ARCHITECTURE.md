@@ -45,7 +45,7 @@ tests all speak it, so a new mode is a new class, not a new code path.
 | `rerank/cross_encoder.py` | MiniLM cross-encoder wrapper, batched, device aware |
 | `rerank/retriever.py` | reranks the top `depth` of a base ranking |
 | `graph/entities.py` | spaCy NER / noun chunks / capitalised phrases, noise filter |
-| `graph/build.py` | entity-passage bipartite graph, TF-IDF edge weights, cache as checked gzipped JSON (no pickle) |
+| `graph/build.py` | entity-passage bipartite graph, TF-IDF edge weights, incremental updates from cached per-passage entity counts, cache as checked gzipped JSON (no pickle) |
 | `graph/communities.py` | Louvain on the entity projection, extractive or Ollama summaries |
 | `graph/retriever.py` | seeds → k-hop neighbourhood → personalised PageRank → RRF |
 | `rag/answer.py` | numbered evidence, dedupe, extractive answer, optional LLM, citations |
@@ -53,6 +53,7 @@ tests all speak it, so a new mode is a new class, not a new code path.
 | `retrieval.py` | the protocol, the evaluation harness, result records |
 | `bench/pipeline.py` | one runner per dataset: builds every retriever, saves records |
 | `api/service.py` | search, compare, explain, answer, communities, counters |
+| `api/store.py` | `LiveIndex`, `DocumentStore`, append-only log, in-place BM25/dense/graph updates |
 | `api/main.py` | FastAPI routes, validation, static UI |
 | `api/bootstrap.py` | builds the service from cached data at first request |
 

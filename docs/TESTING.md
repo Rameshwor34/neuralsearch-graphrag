@@ -30,13 +30,14 @@ checks, for every push and pull request to `main`.
 | `test_data.py` | BEIR parsing, qrels with spaces in ids, cache reuse |
 | `test_corpus.py` | customer corpora: JSONL, CSV, text, Markdown and PDF loading, chunking with overlap, content fingerprints, error messages, serving BM25 over a customer corpus |
 | `test_graph.py` | extraction and noise filter, extractor backend selection, bipartite build, community partition, PageRank retrieval, bridging path |
-| `test_graph_cache.py` | graph cache round trip, same retrieval after reload, pickles and truncated or malformed files refused without running them, the runner rebuilding over a bad cache |
+| `test_graph_cache.py` | graph cache round trip including per-passage entity counts, same retrieval after reload, pickles and truncated or malformed files refused without running them, old format versions refused, the runner rebuilding over a bad cache |
+| `test_graph_incremental.py` | graph add, remove, replace (`update_passages`), drop/revive at the document-frequency cap, isolated passages, random changes and cache round trip: every edge weight and ranking equals a cold build |
 | `test_routing.py` | query features, margin threshold decision, graph expand without a second base search |
 | `test_splade.py` | sparse CSR packing, dot-product ranking, query cache, mask-aware SPLADE pooling, cache-key fields |
 | `test_rag.py` | evidence numbering, dedupe, char budget, coverage/refusal, citation validation, LLM fallback |
 | `test_security.py` | API keys (header, bearer, file), protected and public routes, rate limit and `Retry-After`, CORS, concurrency cap, 503 and 504 timeouts, unknown compare modes |
 | `test_startup.py` | background build at start-up, 503 with `Retry-After` while starting, `/health/live` and `/health/ready`, failed builds reported with the reason, lazy start |
-| `test_documents.py` | adding, replacing and deleting documents in every mode, chunked documents, answers quoting a new document, dense compaction, restart replay without re-encoding, damaged log lines, vector indexes growing in place, readers-writer lock, write permissions over HTTP |
+| `test_documents.py` | adding, replacing and deleting documents in every mode, chunked documents, answers quoting a new document, dense compaction, restart replay without re-encoding, `LiveIndex` graph and replay parity with cold rebuilds, damaged log lines, vector indexes growing in place, readers-writer lock, write permissions over HTTP |
 | `test_bootstrap.py` | how `build_service` wires the modes, with a stand-in runner: hybrid fuses the served dense index, so documents added at run time reach it |
 | `test_observability.py` | request ids (echoed, replaced when unsafe, on errors too), JSON access and error logs without query text, Prometheus histograms and counters, metrics during start-up, required and optional modes that fail to load |
 | `test_settings.py` | every setting parses and fails with its name; all problems reported at once; typos warned; secrets hidden; the code, `.env.example` and the README list the same settings; one version source |

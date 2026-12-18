@@ -326,6 +326,51 @@ weight of 0.5 gives 0.7207), so no tuned weight is shipped. The module is
 optional and not an API default; the cost is 42 minutes of CPU encoding and about
 2.3x dense mean query latency.
 
+## Incremental graph updates (2026-12-18)
+
+The graph's incremental add/remove path used to keep the weights and document
+frequencies computed at build time, so its edges disagreed with a rebuild as
+soon as a shared entity gained or lost a passage. `EntityPassageGraph` now
+caches the entity counts of every passage (`passage_entities`, including
+entities that are currently too rare or too common to keep), and one builder
+(`_assemble_graph`) derives document frequencies, the kept set, edge weights,
+isolated passages and dropped-entity counts from those counts for both a cold
+build and an incremental change. `add_passages` extracts only the new passages;
+`remove_passages` drops their cached counts and texts; both rebuild the small
+networkx object in place.
+
+`benchmarks/evaluate_graph_incremental.py` on SciFact (blank extractor, 300
+queries, BM25 seeds, `results/scifact/graph_incremental.json`) built the graph
+for all but the last three passages, then added those 3 (103 structural entries
+changed, 0.0862 %), removed 5 from the middle (137 entries, 0.1147 %) and
+replaced 2 via single-pass `update_passages` with edited text (5 structural
+entries, 0.0042 %; 3 shared edges reweighted). The final 5,178-passage graph
+matched a cold rebuild on every check:
+
+| Check | Result |
+|---|---|
+| Nodes / edges | 45,100 / 74,229, identical |
+| Edge weights | identical, max delta 0.0 |
+| `entity_doc_freq`, dropped entities, texts | identical (0 dropped) |
+| Graph rankings (`top-10`, `top-100`) | 300 / 300 queries identical |
+| nDCG@10 / Recall@100 (graph, BM25 seeds) | 0.6581 / 0.8863 incrementally and on rebuild |
+| Structural entry-change ratio (add / remove / replace) | 0.0862 % / 0.1147 % / 0.0042 % |
+| Time: add 3 / remove 5 / replace 2 | 0.231 s / 0.290 s / 0.204 s |
+| Cold rebuild time (same machine/run) | 4.384 s |
+
+The cache held 74,229 entity counts over 39,922 distinct entities. The graph
+cache format is now version 2 (it stores those counts); version 1 files are
+refused with `GraphCacheError` and rebuilt by the loader's caller. `LiveIndex`
+now batches removals and uses `update_passages` on replace so multi-document
+writes trigger at most one graph rebuild. Tests in
+`tests/test_graph_incremental.py` and `tests/test_documents.py` check add,
+remove, replace, cap-driven entity drop and revival, isolated passages, random
+sequences after every step, `LiveIndex` batch/replay parity, and a
+saved/reloaded cache. Every change still costs a walk over all cached passages;
+at this corpus size that is 0.20–0.29 s against 4.38 s to rebuild and
+re-extract, and title-link graphs (offline multi-hop benchmarks) are not updated
+through the documents API.
+
 ## Negative results, recorded on purpose
 
 1. Hybrid RRF loses nDCG@10 against dense alone on SciFact (0.7009 vs 0.7127)

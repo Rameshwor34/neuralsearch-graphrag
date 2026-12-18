@@ -803,13 +803,17 @@ uncomment `NEURALSEARCH_CORPUS` in [`docker-compose.yml`](docker-compose.yml).
 The API takes changes without a restart. A new or replaced document is
 searchable in every mode as soon as the call returns: BM25 updates only the
 postings of the words in the changed passages, the new passages are encoded
-once and appended to the vector index, and the entity graph gains their
-entities. Deleted passages are skipped at once and dropped from the vector
-index when they pass a fifth of it. On a synthetic 50,000-document corpus
-(5.5 million postings, 4-core Xeon) one BM25 add takes 2.2 ms and one removal
-6.1 ms, where a rebuild takes 5.2 s. Scores after any series of changes equal a
-fresh build over the same documents, and a test checks this after random
-changes.
+once and appended to the vector index, and the entity graph extracts only the
+new passages while recomputing document frequencies and edge weights from cached
+per-passage counts. Deleted passages are skipped at once and dropped from the
+vector index when they pass a fifth of it. On a synthetic 50,000-document
+corpus (5.5 million postings, 4-core Xeon) one BM25 add takes 2.2 ms and one
+removal 6.1 ms, where a rebuild takes 5.2 s; on SciFact an incremental graph
+add, remove or replace takes 0.20–0.29 s against a 4.38 s cold rebuild and
+matches a cold build on every edge weight (delta 0.0) and all 300 graph
+rankings ([`graph_incremental.json`](results/scifact/graph_incremental.json)). Scores
+after any series of changes equal a fresh build over the same documents, and
+tests check this after random changes.
 
 ```bash
 curl -X POST localhost:8000/documents -H "X-API-Key: $ADMIN_KEY" \
@@ -1058,6 +1062,7 @@ kept:
 | ✅ | Significance tests | paired bootstrap and randomisation tests, Holm-corrected, in every report table |
 | ✅ | SPLADE learned sparse retrieval | best point estimate on SciFact as an RRF member |
 | ➖ | Snowball stemming for coverage | measured and **not shipped**: it lowers citation precision |
+| ✅ | Incremental graph weight parity | cached per-passage entity counts recompute `df` and edge weights on add/remove/replace; 300/300 SciFact rankings match a cold rebuild (weight delta 0.0) |
 
 ## Roadmap
 
@@ -1066,7 +1071,7 @@ What is still open and what blocks it. Details are in
 
 | Item | Status | What it needs |
 |---|---|---|
-| Incremental ingestion | mostly done | the documents API adds, replaces and deletes at run time; BM25, vectors and the graph change in place and changes survive restarts. The graph keeps edge weights from build time for passages that were already there |
+| Incremental ingestion | done | the documents API adds, replaces and deletes at run time; BM25, vectors and the graph change in place and changes survive restarts. Graph updates recompute weights from cached per-passage counts and match a cold rebuild on all 300 SciFact rankings (edge-weight delta 0.0) |
 | Answer faithfulness | blocked on data | a reference question/answer set or a fixed-judge protocol |
 | Graph on FiQA | measured, not worth it yet | a faster or better extractor (`en_core_web_sm` would take about 1.9 hours for +0.001 nDCG) |
 | HNSW thread sweep | open | a synthetic rerun on an idle machine; real SciFact vectors already favour all 20 threads |

@@ -255,6 +255,23 @@ What is *not* measured: faithfulness. There is no reference answer text, so no
 claim is made that the prose is correct, only that its citations are checkable
 and, half the time on this corpus, point at a judged-relevant document.
 
+### 4.7 Incremental updates without ranking drift
+
+Running services receive additions, edits and deletions without restarting.
+BM25 updates only the postings of changed passages (`add`, `remove`, `compact`),
+dense indexes append new vectors and skip deleted rows until compaction, and
+the entity-passage graph now caches per-passage entity counts
+(`passage_entities`, graph cache version 2) so each change extracts only the
+new passages and recomputes document frequencies, kept entities and edge weights
+to match a cold build.
+
+On SciFact (`results/scifact/graph_incremental.json`, 300 queries, BM25 seeds),
+adding 3 passages, removing 5 and replacing 2 changed 103, 137 and 5 structural
+graph entries (0.086 %, 0.115 % and 0.004 % of the graph) in 0.231 s, 0.290 s
+and 0.204 s against a 4.384 s cold rebuild, kept a 0.0 maximum edge-weight delta
+across all 45,100 nodes and 74,229 edges, and reproduced 300 of 300 top-10 and
+top-100 graph rankings (`nDCG@10` 0.6581, `Recall@100` 0.8863).
+
 ## 5. Failure cases
 
 * **Entity extraction quality decides everything.** The graph numbers above use
@@ -313,8 +330,9 @@ module had never been built.
 
 ## 8. Where it goes next
 
-* A parallel C++ HNSW build to close the 14.3 s vs 1.5 s build gap.
 * Faithfulness evaluation on a set with reference answers; only citation
   precision could be measured with BEIR judgments.
 * Late-interaction reranking (ColBERT-style) between the bi-encoder and the
   cross-encoder, where the cost curve has room.
+* Dirty-entity / columnar incremental graph updates if corpora grow orders of
+  magnitude larger than 5,000 passages.
