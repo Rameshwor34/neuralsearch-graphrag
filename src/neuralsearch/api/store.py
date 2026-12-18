@@ -2,10 +2,13 @@
 
 ``LiveIndex`` applies changes to every index the service holds:
 
-* BM25 is rebuilt over the new collection and swapped in;
+* BM25 updates postings for changed passages in place (falling back to a
+  rebuild only if stored texts drift);
 * new passages are encoded once and appended to the dense index (flat, FAISS,
   hnswlib or our own HNSW grow in place);
-* the entity graph gains the new passages' entities and loses deleted ones;
+* the entity graph gains the new passages' entities, loses deleted ones, and
+  recomputes document frequencies and edge weights from cached per-passage
+  counts so rankings match a cold build;
 * deleted or replaced passages are marked dead in the dense index and skipped
   by every search; once they pass a fifth of the index it is rebuilt without
   them (``DenseRetriever.compact``).
@@ -353,7 +356,7 @@ class LiveIndex:
             removed: dict[str, str] = {}
             replaced = 0
             for doc in documents:
-                gone = self._remove_passages(doc.id)
+                gone = self._remove_passages(doc.id, refresh_graph=False)
                 replaced += bool(gone)
                 removed.update(gone)
             for doc in documents:
@@ -367,9 +370,9 @@ class LiveIndex:
             self.texts.update(passages)
             self._refresh_lexical(removed, passages)
             if self.graph is not None:
-                from neuralsearch.graph.build import add_passages
+                from neuralsearch.graph.build import update_passages
 
-                add_passages(self.graph, passages)
+                update_passages(self.graph, remove=list(removed), add=passages)
             self._maybe_compact()
             self._touched()
         return {
@@ -379,7 +382,7 @@ class LiveIndex:
             "vectors": vectors,
         }
 
-    def _remove_passages(self, doc_id: str) -> dict[str, str]:
+    def _remove_passages(self, doc_id: str, *, refresh_graph: bool = True) -> dict[str, str]:
         """Remove a document's passages from texts, the id list, dense and graph.
 
         Returns the removed passages with their texts, which BM25 needs to take
@@ -393,7 +396,7 @@ class LiveIndex:
         self.corpus_ids[:] = [pid for pid in self.corpus_ids if pid not in gone]
         if self.dense is not None:
             self.dense.remove(passages)
-        if self.graph is not None:
+        if refresh_graph and self.graph is not None:
             from neuralsearch.graph.build import remove_passages
 
             remove_passages(self.graph, passages)
@@ -405,9 +408,13 @@ class LiveIndex:
         with self.lock.write():
             removed: dict[str, str] = {}
             for doc_id in doc_ids:
-                removed.update(self._remove_passages(doc_id))
+                removed.update(self._remove_passages(doc_id, refresh_graph=False))
             if removed:
                 self._refresh_lexical(removed, {})
+                if self.graph is not None:
+                    from neuralsearch.graph.build import remove_passages
+
+                    remove_passages(self.graph, list(removed))
                 self._maybe_compact()
                 self._touched()
         return len(removed)

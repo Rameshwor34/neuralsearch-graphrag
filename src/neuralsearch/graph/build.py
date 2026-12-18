@@ -63,6 +63,11 @@ class EntityPassageGraph:
     build_time_s: float = 0.0
     entity_doc_freq: dict[str, int] = field(default_factory=dict)
     dropped_entities: int = 0
+    # Entity counts per passage (``{doc_id: {entity: tf}}``), including entities
+    # that were too common or too short to keep. Kept so an incremental change
+    # can recompute document frequencies, the kept set and every edge weight
+    # exactly as a cold build would.
+    passage_entities: dict[str, dict[str, int]] = field(default_factory=dict)
 
     @property
     def n_passages(self) -> int:
@@ -100,6 +105,77 @@ class EntityPassageGraph:
         }
 
 
+def _entity_counts(entities: Sequence[str]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for entity in entities:
+        counts[entity] = counts.get(entity, 0) + 1
+    return counts
+
+
+def _assemble_graph(
+    items: Sequence[tuple[str, str]],
+    counts_per_doc: Sequence[Mapping[str, int]],
+    *,
+    extractor: EntityExtractor,
+    min_df: int,
+    max_df_ratio: float,
+    build_time_s: float,
+) -> EntityPassageGraph:
+    """Build the graph and its bookkeeping from cached per-passage entity counts.
+
+    This is the one place that decides document frequencies, which entities are
+    kept, edge weights and isolated passages. A cold build and an incremental
+    update both call it, so they cannot drift apart.
+    """
+    import networkx as nx
+
+    doc_freq: dict[str, int] = {}
+    for counts in counts_per_doc:
+        for entity in counts:
+            doc_freq[entity] = doc_freq.get(entity, 0) + 1
+
+    n_docs = len(items)
+    # At least two documents: with a tiny corpus a 1-document cap would drop
+    # every entity that could ever bridge two passages.
+    cap = max(2, int(max_df_ratio * n_docs))
+    kept = {
+        entity for entity, df in doc_freq.items() if df >= min_df and df <= cap and len(entity) > 2
+    }
+
+    graph = nx.Graph()
+    texts: dict[str, str] = {}
+    for (doc_id, text), counts in zip(items, counts_per_doc, strict=False):
+        p_node = passage_node(doc_id)
+        texts[doc_id] = text
+        graph.add_node(p_node, kind="passage")
+        for entity, tf in counts.items():
+            if entity not in kept:
+                continue
+            df = doc_freq[entity]
+            weight = (1.0 + math.log(tf)) * math.log(1.0 + n_docs / df)
+            graph.add_node(entity_node(entity), kind="entity")
+            graph.add_edge(p_node, entity_node(entity), weight=weight)
+
+    # Drop passages that kept no entity links: they can still be retrieved by
+    # the base retriever, but they add nothing to graph traversal.
+    isolated = [node for node, deg in graph.degree() if is_passage(node) and deg == 0]
+    graph.remove_nodes_from(isolated)
+
+    return EntityPassageGraph(
+        graph=graph,
+        texts=texts,
+        extractor=extractor,
+        min_df=min_df,
+        max_df_ratio=max_df_ratio,
+        build_time_s=build_time_s,
+        entity_doc_freq={entity: df for entity, df in doc_freq.items() if entity in kept},
+        dropped_entities=len(doc_freq) - len(kept),
+        passage_entities={
+            doc_id: dict(counts) for (doc_id, _), counts in zip(items, counts_per_doc, strict=False)
+        },
+    )
+
+
 def build_graph(
     transactions: Mapping[str, str] | Sequence[tuple[str, str]],
     extractor: EntityExtractor | None = None,
@@ -117,8 +193,6 @@ def build_graph(
     """
     import time
 
-    import networkx as nx
-
     if isinstance(transactions, Mapping):
         items = list(transactions.items())
     else:
@@ -135,117 +209,109 @@ def build_graph(
             for (doc_id, _), entities in zip(items, per_doc, strict=False)
             for title in [normalise_entity(titles.get(doc_id, ""))]
         ]
-
-    doc_freq: dict[str, int] = {}
-    for entities in per_doc:
-        for entity in set(entities):
-            doc_freq[entity] = doc_freq.get(entity, 0) + 1
-
-    n_docs = len(items)
-    # At least two documents: with a tiny corpus a 1-document cap would drop
-    # every entity that could ever bridge two passages.
-    cap = max(2, int(max_df_ratio * n_docs))
-    kept = {
-        entity for entity, df in doc_freq.items() if df >= min_df and df <= cap and len(entity) > 2
-    }
-
-    graph = nx.Graph()
-    texts: dict[str, str] = {}
-    for (doc_id, text), entities in zip(items, per_doc, strict=False):
-        p_node = passage_node(doc_id)
-        texts[doc_id] = text
-        graph.add_node(p_node, kind="passage")
-        for entity in set(entities):
-            if entity not in kept:
-                continue
-            tf = entities.count(entity)
-            df = doc_freq[entity]
-            weight = (1.0 + math.log(tf)) * math.log(1.0 + n_docs / df)
-            graph.add_node(entity_node(entity), kind="entity")
-            graph.add_edge(p_node, entity_node(entity), weight=weight)
-
-    # Drop passages that kept no entity links: they can still be retrieved by
-    # the base retriever, but they add nothing to graph traversal.
-    isolated = [node for node, deg in graph.degree() if is_passage(node) and deg == 0]
-    graph.remove_nodes_from(isolated)
-
-    return EntityPassageGraph(
-        graph=graph,
-        texts=texts,
+    return _assemble_graph(
+        items,
+        [_entity_counts(entities) for entities in per_doc],
         extractor=extractor,
         min_df=min_df,
         max_df_ratio=max_df_ratio,
         build_time_s=time.perf_counter() - start,
-        entity_doc_freq={entity: df for entity, df in doc_freq.items() if entity in kept},
-        dropped_entities=len(doc_freq) - len(kept),
     )
 
 
-def add_passages(graph_obj: EntityPassageGraph, items: Mapping[str, str]) -> int:
-    """Link new passages into an existing graph; returns the edges added.
+def _rebuild_in_place(graph_obj: EntityPassageGraph) -> None:
+    """Recompute the graph and weights from cached per-passage entity counts."""
+    items = list(graph_obj.texts.items())
+    counts = [graph_obj.passage_entities.get(doc_id, {}) for doc_id, _ in items]
+    rebuilt = _assemble_graph(
+        items,
+        counts,
+        extractor=graph_obj.extractor or EntityExtractor(),
+        min_df=graph_obj.min_df,
+        max_df_ratio=graph_obj.max_df_ratio,
+        build_time_s=graph_obj.build_time_s,
+    )
+    graph_obj.graph = rebuilt.graph
+    graph_obj.texts = rebuilt.texts
+    graph_obj.entity_doc_freq = rebuilt.entity_doc_freq
+    graph_obj.dropped_entities = rebuilt.dropped_entities
+    graph_obj.passage_entities = rebuilt.passage_entities
+    graph_obj.extractor = rebuilt.extractor
 
-    Entities keep the document frequencies counted at build time plus the new
-    passages, and new edges use the same TF-IDF weight. Existing edge weights
-    are not recomputed (that needs a rebuild), and entities that were dropped
-    as too common at build time stay dropped.
+
+def update_passages(
+    graph_obj: EntityPassageGraph,
+    *,
+    remove: Sequence[str] = (),
+    add: Mapping[str, str] | None = None,
+) -> tuple[int, int]:
+    """Remove and/or add passages in one rebuild, returning ``(removed_nodes, net_edges)``.
+
+    Only passages in ``add`` are extracted; document frequencies, the kept
+    entity set, isolated passages and every edge weight are then recomputed once
+    from the cached per-passage counts so the result matches a cold
+    :func:`build_graph`.
     """
-    if not items:
-        return 0
-    extractor = graph_obj.extractor or EntityExtractor()
-    graph_obj.extractor = extractor
-    per_doc = extractor.extract_batch(list(items.values()), progress=False)
-    doc_freq = graph_obj.entity_doc_freq
-    n_docs = graph_obj.n_passages + len(items)
-    cap = max(2, int(graph_obj.max_df_ratio * n_docs))
-    for entities in per_doc:
-        for entity in set(entities):
-            doc_freq[entity] = doc_freq.get(entity, 0) + 1
+    if not remove and not add:
+        return 0, 0
+    if not isinstance(graph_obj.texts, dict):
+        graph_obj.texts = dict(graph_obj.texts)
 
-    texts = graph_obj.texts
-    added = 0
-    for (doc_id, text), entities in zip(items.items(), per_doc, strict=False):
-        if isinstance(texts, dict):
-            texts[doc_id] = text
-        p_node = passage_node(doc_id)
-        for entity in set(entities):
-            df = doc_freq[entity]
-            if len(entity) <= 2 or df < graph_obj.min_df or df > cap:
-                continue
-            tf = entities.count(entity)
-            weight = (1.0 + math.log(tf)) * math.log(1.0 + n_docs / df)
-            if p_node not in graph_obj.graph:
-                graph_obj.graph.add_node(p_node, kind="passage")
-            graph_obj.graph.add_node(entity_node(entity), kind="entity")
-            graph_obj.graph.add_edge(p_node, entity_node(entity), weight=weight)
-            added += 1
-    return added
+    before_edges = graph_obj.graph.number_of_edges()
+    removed_nodes = 0
+    changed = False
+    for doc_id in remove:
+        if passage_node(doc_id) in graph_obj.graph:
+            removed_nodes += 1
+        if doc_id in graph_obj.texts or doc_id in graph_obj.passage_entities:
+            changed = True
+        graph_obj.texts.pop(doc_id, None)
+        graph_obj.passage_entities.pop(doc_id, None)
+
+    if add:
+        extractor = graph_obj.extractor or EntityExtractor()
+        graph_obj.extractor = extractor
+        per_doc = extractor.extract_batch(list(add.values()), progress=False)
+        for (doc_id, text), entities in zip(add.items(), per_doc, strict=False):
+            graph_obj.texts[doc_id] = text
+            graph_obj.passage_entities[doc_id] = _entity_counts(entities)
+        changed = True
+
+    if changed:
+        _rebuild_in_place(graph_obj)
+    return removed_nodes, int(graph_obj.graph.number_of_edges() - before_edges)
+
+
+def add_passages(
+    graph_obj: EntityPassageGraph,
+    items: Mapping[str, str],
+) -> int:
+    """Add or replace passages and return the net number of edges added.
+
+    New passages are extracted once; every document frequency, kept entity and
+    edge weight is then recomputed from the cached per-passage counts, exactly
+    as a cold :func:`build_graph` over the current passages would.
+    """
+    _, net_edges = update_passages(graph_obj, add=items)
+    return net_edges
 
 
 def remove_passages(graph_obj: EntityPassageGraph, doc_ids: Sequence[str]) -> int:
-    """Drop passages and any entity left with no passage; returns nodes removed."""
-    graph = graph_obj.graph
-    removed = 0
-    for doc_id in doc_ids:
-        node = passage_node(doc_id)
-        if node not in graph:
-            continue
-        entities = [n for n in graph.neighbors(node) if is_entity(n)]
-        graph.remove_node(node)
-        removed += 1
-        for entity in entities:
-            name = strip_prefix(entity)
-            if name in graph_obj.entity_doc_freq:
-                graph_obj.entity_doc_freq[name] = max(0, graph_obj.entity_doc_freq[name] - 1)
-            if graph.degree(entity) == 0:
-                graph.remove_node(entity)
-                graph_obj.entity_doc_freq.pop(name, None)
-        if isinstance(graph_obj.texts, dict):
-            graph_obj.texts.pop(doc_id, None)
-    return removed
+    """Remove passages and return how many were passage nodes in the graph.
+
+    Their cached entity counts are dropped too, then the remaining graph is
+    recomputed so shared entities keep the same frequencies and weights as a
+    cold rebuild. Documents that were isolated (in ``texts`` but not the graph)
+    are still removed from the cache.
+    """
+    removed_nodes, _ = update_passages(graph_obj, remove=doc_ids)
+    return removed_nodes
 
 
 GRAPH_FORMAT = "neuralsearch-graph"
-GRAPH_FORMAT_VERSION = 1
+# Version 2 added per-passage entity counts so incremental updates can match a
+# cold rebuild; version 1 files are refused and rebuilt by the loader's caller.
+GRAPH_FORMAT_VERSION = 2
 
 
 class GraphCacheError(ValueError):
@@ -288,6 +354,9 @@ def graph_to_dict(graph_obj: EntityPassageGraph) -> dict[str, Any]:
         "edges": edges,
         "texts": dict(graph_obj.texts),
         "entity_doc_freq": dict(graph_obj.entity_doc_freq),
+        "passage_entities": {
+            doc_id: dict(counts) for doc_id, counts in graph_obj.passage_entities.items()
+        },
     }
 
 
@@ -313,6 +382,7 @@ def graph_from_dict(data: Any) -> EntityPassageGraph:
     edges = data.get("edges")
     texts = data.get("texts")
     doc_freq = data.get("entity_doc_freq")
+    raw_entities = data.get("passage_entities")
     _expect(
         isinstance(passages, list) and all(isinstance(x, str) for x in passages), "bad passages"
     )
@@ -323,9 +393,29 @@ def graph_from_dict(data: Any) -> EntityPassageGraph:
         isinstance(texts, dict) and all(isinstance(v, str) for v in texts.values()), "bad texts"
     )
     _expect(
-        isinstance(doc_freq, dict) and all(isinstance(v, int) for v in doc_freq.values()),
+        isinstance(doc_freq, dict)
+        and all(
+            isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v > 0
+            for k, v in doc_freq.items()
+        ),
         "bad entity_doc_freq",
     )
+    _expect(isinstance(raw_entities, dict), "bad passage_entities")
+    passage_entities: dict[str, dict[str, int]] = {}
+    for doc_id, counts in raw_entities.items():
+        _expect(isinstance(doc_id, str) and isinstance(counts, dict), "bad passage_entities")
+        _expect(
+            all(
+                isinstance(entity, str)
+                and isinstance(tf, int)
+                and not isinstance(tf, bool)
+                and tf > 0
+                for entity, tf in counts.items()
+            ),
+            "bad passage_entities",
+        )
+        passage_entities[doc_id] = dict(counts)
+    _expect(set(passage_entities) == set(texts), "passage_entities must match texts")
     _expect(isinstance(edges, list), "bad edges")
 
     graph = nx.Graph()
@@ -337,7 +427,9 @@ def graph_from_dict(data: Any) -> EntityPassageGraph:
             and len(edge) == 3
             and isinstance(edge[0], str)
             and isinstance(edge[1], str)
-            and isinstance(edge[2], int | float),
+            and isinstance(edge[2], int | float)
+            and not isinstance(edge[2], bool)
+            and math.isfinite(float(edge[2])),
             f"bad edge {edge!r}",
         )
         p_node, e_node = passage_node(edge[0]), entity_node(edge[1])
@@ -369,6 +461,7 @@ def graph_from_dict(data: Any) -> EntityPassageGraph:
             build_time_s=float(params["build_time_s"]),
             entity_doc_freq=doc_freq,
             dropped_entities=int(params["dropped_entities"]),
+            passage_entities=passage_entities,
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise GraphCacheError(f"bad params: {exc}") from exc

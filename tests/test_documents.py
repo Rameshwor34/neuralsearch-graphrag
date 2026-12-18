@@ -405,3 +405,77 @@ def test_bm25_falls_back_to_a_rebuild_when_texts_drift(caplog):
     assert "d1" not in bm25.index
     assert ids_of(service, "aspirin", "bm25") == []
     assert any("rebuilt in full" in r.getMessage() for r in caplog.records)
+
+
+# ------------------------------------------------------------ graph in place
+def _graph_edges(graph_obj):
+    return {
+        tuple(sorted((str(u), str(v)))): float(data["weight"])
+        for u, v, data in graph_obj.graph.edges(data=True)
+    }
+
+
+def test_live_graph_matches_cold_rebuild_across_add_replace_delete_and_replay(tmp_path):
+    service, _ = build(tmp_path)
+    service.add_documents(
+        [
+            KETTLE,
+            NewDocument(
+                id="heart_note",
+                text="Aspirin and Statins help patients with heart disease and cholesterol.",
+            ),
+        ]
+    )
+    # Replace a single-passage doc with a multi-chunk doc, then shrink it back.
+    long_heart = " ".join(f"Aspirin cholesterol term{i}" for i in range(28))
+    service.add_documents([NewDocument(id="heart_note", text=long_heart)])
+    service.add_documents(
+        [NewDocument(id="heart_note", text="Statins lower cholesterol in heart disease patients.")]
+    )
+    service.delete_document("d2")
+
+    live = service.live
+    assert live.graph is not None
+    expected_texts = {pid: live.texts[pid] for pid in live.corpus_ids if pid in live.texts}
+    fresh = build_graph(expected_texts, extractor=EntityExtractor(backend="regex"), progress=False)
+
+    assert set(live.graph.graph.nodes) == set(fresh.graph.nodes)
+    assert _graph_edges(live.graph) == pytest.approx(_graph_edges(fresh))
+    assert live.graph.entity_doc_freq == fresh.entity_doc_freq
+    assert live.graph.dropped_entities == fresh.dropped_entities
+    assert live.graph.passage_entities == fresh.passage_entities
+
+    # Graph rankings after replay must match the running service and a cold build.
+    restarted, _ = build(tmp_path)
+    restarted.live.replay()
+    assert restarted.live.graph is not None
+    assert set(restarted.live.graph.graph.nodes) == set(fresh.graph.nodes)
+    assert _graph_edges(restarted.live.graph) == pytest.approx(_graph_edges(fresh))
+    for query in ("heart disease", "kettle warranty", "insulin diabetes"):
+        assert ids_of(service, query, "graph") == ids_of(restarted, query, "graph")
+        fresh_graph_ret = GraphRetriever(fresh, restarted.retrievers["hybrid"]._inner, hops=2)
+        assert ids_of(restarted, query, "graph") == [
+            doc_id for doc_id, _ in fresh_graph_ret.search(query, k=10)
+        ]
+
+
+def test_live_add_replaces_batch_in_one_graph_rebuild(monkeypatch):
+    import neuralsearch.graph.build as graph_build
+
+    service, _ = build()
+    rebuilds = 0
+    original = graph_build._rebuild_in_place
+
+    def counted(graph_obj):
+        nonlocal rebuilds
+        rebuilds += 1
+        return original(graph_obj)
+
+    monkeypatch.setattr(graph_build, "_rebuild_in_place", counted)
+    service.add_documents(
+        [
+            NewDocument(id="d1", text="Aspirin updated for heart attack prevention."),
+            NewDocument(id="d2", text="Statins updated for cholesterol control."),
+        ]
+    )
+    assert rebuilds == 1

@@ -48,6 +48,7 @@ def test_round_trip_keeps_graph_and_bookkeeping(graph_obj, tmp_path):
     assert all(loaded.graph.nodes[n]["kind"] in {"passage", "entity"} for n in loaded.graph)
     assert dict(loaded.texts) == dict(graph_obj.texts)
     assert loaded.entity_doc_freq == graph_obj.entity_doc_freq
+    assert loaded.passage_entities == graph_obj.passage_entities
     assert loaded.min_df == graph_obj.min_df
     assert loaded.max_df_ratio == graph_obj.max_df_ratio
     assert loaded.dropped_entities == graph_obj.dropped_entities
@@ -79,7 +80,7 @@ def test_file_is_plain_json(graph_obj, tmp_path):
     save_graph(graph_obj, str(path))
     with gzip.open(path, "rt", encoding="utf-8") as handle:
         data = json.load(handle)
-    assert data["format"] == "neuralsearch-graph" and data["version"] == 1
+    assert data["format"] == "neuralsearch-graph" and data["version"] == 2
     assert not list(tmp_path.glob("*.tmp*"))
 
 
@@ -115,12 +116,18 @@ def test_truncated_file_is_refused(graph_obj, tmp_path):
     "mutate, message",
     [
         (lambda d: d.update(format="other"), "not a neuralsearch graph"),
+        (lambda d: d.update(version=1), "version"),
         (lambda d: d.update(version=99), "version"),
         (lambda d: d["edges"].append(["d1", "no-such-entity", 1.0]), "unknown node"),
         (lambda d: d["edges"].append(["d1", 5, 1.0]), "bad edge"),
+        (lambda d: d["edges"].append(["d1", "aspirin", True]), "bad edge"),
         (lambda d: d.update(texts={"d1": 3}), "bad texts"),
+        (lambda d: d["entity_doc_freq"].update(x=True), "bad entity_doc_freq"),
         (lambda d: d["extractor"].update(backend="nope"), "bad extractor"),
         (lambda d: d["params"].pop("min_df"), "bad params"),
+        (lambda d: d["passage_entities"].pop("d1"), "passage_entities must match texts"),
+        (lambda d: d["passage_entities"]["d1"].update(x=0), "bad passage_entities"),
+        (lambda d: d["passage_entities"]["d1"].update(x="two"), "bad passage_entities"),
     ],
 )
 def test_malformed_data_is_refused(graph_obj, mutate, message):
