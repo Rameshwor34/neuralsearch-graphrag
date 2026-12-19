@@ -358,6 +358,15 @@ SETTINGS: tuple[Setting, ...] = (
         "running",
         choices=("DEBUG", "INFO", "WARNING", "ERROR"),
     ),
+    _s(
+        "TRACING",
+        "",
+        "bool",
+        "1 turns on W3C trace-context: every request gets a trace id, echoes it in "
+        "the response traceparent header and puts it on each log line, so calls "
+        "can be followed across services.",
+        "running",
+    ),
 )
 
 BY_NAME: dict[str, Setting] = {s.name: s for s in SETTINGS}

@@ -276,7 +276,13 @@ def create_app(
             CORSMiddleware,
             allow_origins=list(guard.settings.cors_origins),
             allow_methods=["GET", "POST", "PUT", "DELETE"],
-            allow_headers=["Content-Type", "Authorization", "X-API-Key"],
+            allow_headers=[
+                "Content-Type",
+                "Authorization",
+                "X-API-Key",
+                "traceparent",
+                "tracestate",
+            ],
             max_age=600,
         )
     # Added last, so it is outermost: every response, including 401/429/503 and

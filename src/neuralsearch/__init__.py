@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+from neuralsearch.client import NeuralSearchClient, NeuralSearchError
+from neuralsearch.experiment import Experiment, ExperimentRegistry
+
 __version__ = "0.1.0"
 
-__all__ = ["__version__"]
+__all__ = [
+    "Experiment",
+    "ExperimentRegistry",
+    "NeuralSearchClient",
+    "NeuralSearchError",
+    "__version__",
+]

@@ -25,9 +25,13 @@ from contextvars import ContextVar
 from typing import Any
 
 request_id_var: ContextVar[str] = ContextVar("neuralsearch_request_id", default="-")
+trace_id_var: ContextVar[str] = ContextVar("neuralsearch_trace_id", default="-")
 
 _SAFE_ID = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 _HANDLER_NAME = "neuralsearch-handler"
+
+#: W3C trace-context: ``00-<32 hex trace id>-<16 hex span id>-<2 hex flags>``.
+_TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
 
 #: Latency buckets in seconds, from a cached BM25 lookup to a cold rerank.
 LATENCY_BUCKETS_S: tuple[float, ...] = (
@@ -57,6 +61,7 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
             "request_id": getattr(record, "request_id", request_id_var.get()),
+            "trace_id": getattr(record, "trace_id", trace_id_var.get()),
         }
         fields = getattr(record, "fields", None)
         if isinstance(fields, dict):
@@ -68,11 +73,15 @@ class JsonFormatter(logging.Formatter):
 
 class TextFormatter(logging.Formatter):
     def __init__(self) -> None:
-        super().__init__("%(asctime)s %(levelname)s %(name)s [%(request_id)s] %(message)s")
+        super().__init__(
+            "%(asctime)s %(levelname)s %(name)s [%(request_id)s][%(trace_id)s] %(message)s"
+        )
 
     def format(self, record: logging.LogRecord) -> str:
         if not hasattr(record, "request_id"):
             record.request_id = request_id_var.get()
+        if not hasattr(record, "trace_id"):
+            record.trace_id = trace_id_var.get()
         text = super().format(record)
         fields = getattr(record, "fields", None)
         if isinstance(fields, dict) and fields:
@@ -139,6 +148,22 @@ class Histogram:
 
 def _escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def traceparent(trace_id: str, span_id: str, sampled: bool = True) -> str:
+    """Build a W3C trace-context ``traceparent`` header value."""
+    flags = "01" if sampled else "00"
+    return f"00-{trace_id}-{span_id}-{flags}"
+
+
+def parse_traceparent(header: str | None) -> tuple[str, str, bool] | None:
+    """Parse an incoming ``traceparent`` into ``(trace_id, span_id, sampled)``."""
+    if not header:
+        return None
+    match = _TRACEPARENT.match(header.strip())
+    if not match:
+        return None
+    return match.group(1), match.group(2), match.group(3) == "01"
 
 
 def route_label(path: str) -> str:
@@ -227,13 +252,35 @@ class RequestContext:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        incoming = ""
+        incoming_id = ""
+        incoming_trace = ""
         for key, value in scope.get("headers") or []:
             if key == b"x-request-id":
-                incoming = value.decode("latin-1").strip()
-                break
-        request_id = incoming if _SAFE_ID.match(incoming) else uuid.uuid4().hex
+                incoming_id = value.decode("latin-1").strip()
+            elif key == b"traceparent":
+                incoming_trace = value.decode("latin-1").strip()
+        request_id = incoming_id if _SAFE_ID.match(incoming_id) else uuid.uuid4().hex
         token = request_id_var.set(request_id)
+
+        tracing = False
+        try:
+            from neuralsearch import settings as cfg
+
+            tracing = bool(cfg.value("NEURALSEARCH_TRACING"))
+        except Exception:
+            tracing = False
+
+        if tracing:
+            parsed = parse_traceparent(incoming_trace or None)
+            if parsed:
+                trace_id, span_id, _sampled = parsed
+            else:
+                trace_id = uuid.uuid4().hex
+                span_id = uuid.uuid4().hex
+            trace_token = trace_id_var.set(trace_id)
+        else:
+            trace_token = None
+
         started = time.perf_counter()
         status = 500
         response_started = False
@@ -241,10 +288,18 @@ class RequestContext:
         async def send_with_id(message: Message) -> None:
             nonlocal status, response_started
             if message["type"] == "http.response.start":
+                if response_started:
+                    # The response already started (for example the app raised
+                    # while sending the body); a second start is not allowed.
+                    return
                 response_started = True
                 status = int(message["status"])
                 headers = list(message.get("headers") or [])
                 headers.append((b"x-request-id", request_id.encode("latin-1")))
+                if tracing and trace_id:
+                    headers.append(
+                        (b"traceparent", traceparent(trace_id, span_id).encode("latin-1"))
+                    )
                 message["headers"] = headers
             await send(message)
 
@@ -292,7 +347,10 @@ class RequestContext:
                         "status": status,
                         "duration_ms": round(seconds * 1000.0, 2),
                         "caller": caller,
+                        "trace_id": trace_id_var.get(),
                     }
                 },
             )
             request_id_var.reset(token)
+            if trace_token is not None:
+                trace_id_var.reset(trace_token)
