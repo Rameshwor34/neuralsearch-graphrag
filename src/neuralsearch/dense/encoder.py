@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
 import threading
 from collections.abc import Iterable, Sequence
@@ -271,6 +272,85 @@ class Encoder:
         os.replace(meta_tmp, meta_path)
         path.with_suffix(".sha").unlink(missing_ok=True)  # the old, weaker marker
         return vectors
+
+    # ----------------------------------------------------------------- resume
+    def encode_corpus_resumable(
+        self,
+        dataset: str,
+        texts: Sequence[str],
+        batch_size: int = 256,
+        force: bool = False,
+    ) -> np.ndarray:
+        """Encode a corpus in checkpointed batches so a long run can resume.
+
+        FiQA-scale corpora (57k+ passages at a few docs per second on CPU) take
+        hours to encode. Instead of one all-or-nothing ``.npy``, this splits the
+        corpus into batches, writes one ``.npy`` per batch as it finishes, and
+        records progress in a manifest next to them. Re-running skips every
+        complete batch, so an interrupted run picks up exactly where it left
+        off. A changed corpus, model, revision or settings invalidates the whole
+        checkpoint and forces a fresh encode.
+
+        Returns the full ``(count, dim)`` matrix, in corpus order.
+        """
+        materialised = list(texts)
+        total = len(materialised)
+        if total == 0:
+            return np.zeros((0, self.dim), dtype=np.float32)
+
+        wanted = self.cache_fingerprint(materialised)
+        n_batches = math.ceil(total / batch_size)
+        base = self.cache_path(dataset)
+        ckpt_dir = base.parent / f"{base.stem}_ckpt"
+        manifest_path = ckpt_dir / "manifest.json"
+
+        complete: set[int] = set()
+        if not force and manifest_path.exists():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if manifest.get("fingerprint") == wanted:
+                    complete = {int(i) for i in manifest.get("complete_batches", [])}
+            except (OSError, json.JSONDecodeError):
+                complete = set()
+
+        batches: list[np.ndarray | None] = [None] * n_batches
+        for i in range(n_batches):
+            batch_path = ckpt_dir / f"batch_{i:06d}.npy"
+            if i in complete and batch_path.exists():
+                batches[i] = np.load(batch_path, mmap_mode="r", allow_pickle=False)
+                continue
+            start = i * batch_size
+            end = min(start + batch_size, total)
+            batch_vecs = self.encode_passages(materialised[start:end])
+            ckpt_dir.mkdir(parents=True, exist_ok=True)
+            tmp = batch_path.with_name(f"batch_{i:06d}.tmp.npy")
+            np.save(tmp, batch_vecs)
+            os.replace(tmp, batch_path)
+            batches[i] = batch_vecs
+            complete.add(i)
+            manifest = {
+                "format": CACHE_FORMAT,
+                "model": self.spec.hf_name,
+                "revision": wanted["revision"],
+                "count": total,
+                "dim": self.dim,
+                "passage_prefix": self.spec.passage_prefix,
+                "normalize": self.spec.normalize,
+                "max_length": self._max_length,
+                "batch_size": batch_size,
+                "corpus_sha256": wanted["corpus_sha256"],
+                "fingerprint": wanted,
+                "complete_batches": sorted(complete),
+                "n_batches": n_batches,
+            }
+            tmp_m = manifest_path.with_name(manifest_path.name + ".tmp")
+            tmp_m.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+            os.replace(tmp_m, manifest_path)
+
+        if any(batch is None for batch in batches):
+            missing = [i for i, batch in enumerate(batches) if batch is None]
+            raise RuntimeError(f"batches {missing} were not encoded")
+        return np.vstack(batches)  # type: ignore[arg-type]
 
     @staticmethod
     def _cache_mismatch(path: Path, meta_path: Path, wanted: dict[str, Any]) -> str | None:
