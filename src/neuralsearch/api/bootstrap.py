@@ -212,6 +212,13 @@ def build_service(
     if cfg.value("NEURALSEARCH_SPLADE"):
         load("splade", runner.splade)
 
+    if cfg.value("NEURALSEARCH_COLBERT"):
+        load(
+            "colbert",
+            lambda: runner.colbert(model=cfg.value("NEURALSEARCH_MODEL")),
+            needs=("dense",),
+        )
+
     if not retrievers:
         raise StartupError(f"no search mode loaded: {disabled}")
 

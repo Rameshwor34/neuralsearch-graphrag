@@ -17,6 +17,7 @@ import numpy as np
 
 from neuralsearch.config import DEFAULT_SEED, RESULTS_DIR, set_seed
 from neuralsearch.data.beir import BEIRDataset, load_beir
+from neuralsearch.dense.colbert import ColBERTEncoder, ColBERTRetriever
 from neuralsearch.dense.encoder import Encoder
 from neuralsearch.dense.retriever import DenseRetriever
 from neuralsearch.eval.answers import answer_recall
@@ -35,6 +36,7 @@ from neuralsearch.retrieval import Retriever, RunOutcome, evaluate_retriever, sa
 logger = logging.getLogger(__name__)
 
 DEFAULT_ENCODER = "bge-small-en-v1.5"
+DEFAULT_COLBERT_MODEL = "bge-small-en-v1.5"
 
 
 class BenchmarkRunner:
@@ -92,6 +94,8 @@ class BenchmarkRunner:
         self._vectors: np.ndarray | None = None
         self._splade_encoders: dict[tuple[str, int], SpladeEncoder] = {}
         self._splade_matrices: dict[tuple[str, str, int], tuple[Any, float]] = {}
+        self._colbert_encoders: dict[str, ColBERTEncoder] = {}
+        self._colbert_matrices: dict[tuple[str, str], tuple[list[np.ndarray], float]] = {}
         self._reranker: Any = None
         self._graphs: dict[tuple[str, str, bool], Any] = {}
         self.records: list[dict[str, Any]] = []
@@ -190,6 +194,38 @@ class BenchmarkRunner:
             self.build_log.append({"config": f"splade-{encoder.short_name}", "build_time_s": build})
         matrix, build = self._splade_matrices[key]
         return SpladeRetriever(encoder, self.doc_ids, matrix, label=label, build_time_s=build)
+
+    def colbert(
+        self,
+        model: str = DEFAULT_COLBERT_MODEL,
+        label: str = "colbert",
+    ) -> ColBERTRetriever:
+        """Late-interaction retrieval over cached per-passage token embeddings.
+
+        MaxSim scores each query against every passage; the token-embedding
+        matrix is cached on disk like the dense vectors, so a restart reuses it.
+        """
+        encoder_key = model
+        if encoder_key not in self._colbert_encoders:
+            self._colbert_encoders[encoder_key] = ColBERTEncoder(
+                model=model,
+                device=self.device,
+                show_progress=True,
+            )
+        encoder = self._colbert_encoders[encoder_key]
+        suffix = f"{self.name}-{self.max_docs}" if self.max_docs else self.name
+        dict_key = (model, suffix)
+        if dict_key not in self._colbert_matrices:
+            passages = encoder.encode_corpus_cached(
+                suffix, self.doc_texts, expected_count=len(self.doc_texts)
+            )
+            build = 0.0  # token-encoding time is not tracked per-passage here
+            self._colbert_matrices[dict_key] = (passages, build)
+            self.build_log.append({"config": f"colbert-{encoder.name}", "build_time_s": build})
+        passages, build = self._colbert_matrices[dict_key]
+        return ColBERTRetriever(
+            encoder, self.doc_ids, passages, label=label
+        )
 
     def reranker(self) -> Any:
         if self._reranker is None:

@@ -111,7 +111,7 @@ def test_an_empty_value_means_the_default():
         ("MAX_CONCURRENCY", "0", "at least 1"),
         ("DENSE_INDEX", "annoy", "must be one of"),
         ("LOG_FORMAT", "xml", "must be one of"),
-        ("REQUIRED_MODES", "bm25,colbert", "unknown mode"),
+        ("REQUIRED_MODES", "bm25,nosuchmode", "unknown mode"),
         ("RATE_LIMIT", "10/fortnight", "60/minute"),
         ("RATE_LIMIT", "0/minute", "positive count"),
         ("OLLAMA_HOST", "ollama:11434", "http://"),

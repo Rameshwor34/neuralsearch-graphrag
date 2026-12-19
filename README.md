@@ -938,6 +938,7 @@ the service runs the same check before it loads anything, and warns about
 | `NEURALSEARCH_HYBRID_DENSE_WEIGHT` | `0.7` | dense share of the fusion, from 0 (BM25 only) to 1 (dense only); cross-validation picked 0.6 to 0.8 on all six benchmark sets |
 | `NEURALSEARCH_HNSW_M` / `NEURALSEARCH_HNSW_EF_CONSTRUCTION` / `NEURALSEARCH_HNSW_EF` | `32` / `200` / `80` | HNSW graph degree, build effort and search effort (`ef=80` gave recall 1.0 on SciFact) |
 | `NEURALSEARCH_SPLADE` | off | `1` adds the `splade` mode (needs torch, downloads a 440 MB model, covers the start-up corpus only) |
+| `NEURALSEARCH_COLBERT` | off | `1` adds the `colbert` late-interaction mode (MaxSim over token embeddings; needs sentence-transformers, downloads the encoder model) |
 | `NEURALSEARCH_QUERY_BATCH` | `32` | most queries encoded together when requests arrive at once; `1` turns batching off |
 | `NEURALSEARCH_RESULT_CACHE_SIZE` / `NEURALSEARCH_RESULT_CACHE_TTL_S` | `1024` / `300` | searches kept in memory per process and for how long (`0` turns it off); any document change clears it |
 | `NEURALSEARCH_LLM` | empty (extractive) | `ollama` for local LLM prose |

@@ -112,6 +112,13 @@ def run_dataset(args: argparse.Namespace, name: str) -> dict:
         except Exception as exc:  # graph build is the most fragile stage
             print(f"  graph mode failed: {exc}")
 
+    if "colbert" in args.modes:
+        try:
+            colbert = runner.colbert()
+            runner.run(colbert, colbert.name)
+        except ImportError as exc:
+            print(f"  skipping colbert: {exc}")
+
     if args.sweep and "dense" in args.modes and not args.skip_ann:
         sweep = runner.hnsw_sweep(
             efs=tuple(args.efs),

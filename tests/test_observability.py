@@ -366,7 +366,9 @@ def test_required_modes_setting(monkeypatch):
     monkeypatch.setenv("NEURALSEARCH_REQUIRED_MODES", " bm25 , graph,bm25")
     assert bootstrap.required_modes() == ("bm25", "graph")
     monkeypatch.setenv("NEURALSEARCH_REQUIRED_MODES", "bm25,colbert")
-    with pytest.raises(ValueError, match="colbert"):
+    assert bootstrap.required_modes() == ("bm25", "colbert")
+    monkeypatch.setenv("NEURALSEARCH_REQUIRED_MODES", "bm25,nosuchmode")
+    with pytest.raises(ValueError, match="nosuchmode"):
         bootstrap.required_modes()
 
 
