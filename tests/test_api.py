@@ -71,6 +71,37 @@ def test_validation_rejects_empty_query(client):
     assert client.post("/search", json={"query": "", "mode": "bm25"}).status_code == 422
 
 
+def test_batch_search_returns_results_for_each_query(client):
+    body = client.post(
+        "/search/batch",
+        json={
+            "collection": "default",
+            "queries": [
+                {"query": "aspirin", "mode": "bm25", "k": 2},
+                {"query": "cholesterol", "mode": "dense", "k": 1},
+            ],
+        },
+    ).json()
+    assert body["collection"] == "default"
+    assert [r["results"][0]["doc_id"] for r in body["results"]] == ["d1", "d2"]
+    assert all(r["latency_ms"] >= 0 for r in body["results"])
+
+
+def test_batch_search_unknown_mode_is_400(client):
+    response = client.post(
+        "/search/batch",
+        json={"collection": "default", "queries": [{"query": "q", "mode": "nope"}]},
+    )
+    assert response.status_code == 400
+
+
+def test_batch_search_rejects_empty_query(client):
+    assert client.post(
+        "/search/batch",
+        json={"collection": "default", "queries": [{"query": ""}]},
+    ).status_code == 422
+
+
 def test_compare_runs_all_modes(client):
     body = client.post("/compare", json={"query": "aspirin", "k": 2}).json()
     assert set(body["modes"]) == {"bm25", "dense", "hybrid"}

@@ -6,6 +6,7 @@ Every search, answer and document route takes an optional ``collection``
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import logging
 import threading
@@ -68,6 +69,36 @@ class SearchRequest(BaseModel):
         if self.offset + self.k > MAX_WINDOW:
             raise ValueError(f"offset + k must be at most {MAX_WINDOW}")
         return self
+
+
+class BatchSearchItem(BaseModel):
+    """One query inside a batch search; shares the batch's collection."""
+
+    query: str = Field(min_length=1, max_length=1000)
+    mode: str = Field(default="hybrid")
+    k: int = Field(default=10, ge=1, le=100)
+    offset: int = Field(default=0, ge=0, le=MAX_WINDOW - 1)
+    filters: dict[str, FilterValue | list[FilterValue]] | None = Field(
+        default=None,
+        max_length=10,
+        description="keep results whose fields equal these values (a list means any of them)",
+    )
+    highlights: bool = True
+
+    @model_validator(mode="after")
+    def _window(self) -> BatchSearchItem:
+        if self.offset + self.k > MAX_WINDOW:
+            raise ValueError(f"offset + k must be at most {MAX_WINDOW}")
+        return self
+
+
+class BatchSearchRequest(BaseModel):
+    queries: list[BatchSearchItem] = Field(
+        min_length=1,
+        max_length=64,
+        description="queries to run; served concurrently, capped by MAX_CONCURRENCY",
+    )
+    collection: str = collection_field()
 
 
 class CompareRequest(BaseModel):
@@ -353,6 +384,31 @@ def create_app(
         except (KeyError, ValueError) as exc:
             detail = exc.args[0] if isinstance(exc, KeyError) and exc.args else str(exc)
             raise HTTPException(status_code=400, detail=str(detail)) from exc
+
+    @protected.post("/search/batch")
+    async def search_batch(request: BatchSearchRequest, http: Request) -> dict[str, Any]:
+        """Run several searches concurrently; concurrency is capped by MAX_CONCURRENCY."""
+        service = await guard.run(lambda: service_for(http, request.collection))
+
+        async def one(item: BatchSearchItem) -> dict[str, Any]:
+            def work(batch_item: BatchSearchItem) -> dict[str, Any]:
+                return service.search(
+                    batch_item.query,
+                    mode=batch_item.mode,
+                    k=batch_item.k,
+                    offset=batch_item.offset,
+                    filters=batch_item.filters,
+                    highlights=batch_item.highlights,
+                )
+
+            try:
+                return await guard.run(work, item)
+            except (KeyError, ValueError) as exc:
+                detail = exc.args[0] if isinstance(exc, KeyError) and exc.args else str(exc)
+                raise HTTPException(status_code=400, detail=str(detail)) from exc
+
+        results = await asyncio.gather(*(one(item) for item in request.queries))
+        return {"collection": request.collection, "results": results}
 
     @protected.post("/compare")
     async def compare(request: CompareRequest, http: Request) -> dict[str, Any]:
