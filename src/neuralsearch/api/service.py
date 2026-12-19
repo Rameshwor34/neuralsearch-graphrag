@@ -21,6 +21,7 @@ from neuralsearch.api.results import check_filters, highlight, matches, parent_i
 from neuralsearch.api.store import DocumentError, LiveIndex, NewDocument, VisibleRetriever
 from neuralsearch.cache import TTLCache
 from neuralsearch.rag.answer import Answer, Answerer, OllamaClient
+from neuralsearch.rag.conversation import ConversationManager
 from neuralsearch.retrieval import Retriever
 
 MODES = cfg.MODES
@@ -95,6 +96,13 @@ class SearchService:
             llm=OllamaClient() if self.llm_name == "ollama" else None,
             min_faithfulness=cfg.value("NEURALSEARCH_MIN_FAITHFULNESS"),
             match=cfg.value("NEURALSEARCH_ANSWER_MATCH"),
+        )
+        # Stateful multi-turn sessions: keyed by client session_id, rolling
+        # window of previous turns as context for follow-up questions.
+        self.conversation = ConversationManager(
+            self._answerer,
+            max_turns=cfg.value("NEURALSEARCH_CONVERSATION_MAX_TURNS"),
+            idle_ttl_s=cfg.value("NEURALSEARCH_CONVERSATION_TTL_S"),
         )
 
     # ------------------------------------------------------------------ search

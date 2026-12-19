@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import logging
 import threading
 import time
@@ -18,7 +19,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
 from neuralsearch import __version__
@@ -109,6 +110,21 @@ class CompareRequest(BaseModel):
 
 
 class AnswerRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=1000)
+    mode: str | None = None
+    k: int = Field(default=20, ge=1, le=100)
+    collection: str = collection_field()
+
+
+class StreamAnswerRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=1000)
+    mode: str | None = None
+    k: int = Field(default=20, ge=1, le=100)
+    collection: str = collection_field()
+
+
+class ConversationRequest(BaseModel):
+    session_id: str = Field(min_length=1, max_length=256)
     query: str = Field(min_length=1, max_length=1000)
     mode: str | None = None
     k: int = Field(default=20, ge=1, le=100)
@@ -445,6 +461,103 @@ def create_app(
             return await guard.run(work)
         except KeyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @protected.post("/answer/stream")
+    async def answer_stream(request: StreamAnswerRequest, http: Request) -> StreamingResponse:
+        """Stream the answer text as Server-Sent Events, one chunk per line.
+
+        Each ``data:`` line is a fragment of the answer; the final line is
+        ``data: [DONE]``. Metadata (coverage, citations, method, latency) is
+        sent as the first ``data:`` line wrapped in JSON with a ``__meta__`` key.
+        """
+
+        async def _event_generator() -> AsyncIterator[str]:
+            service = await guard.run(lambda: service_for(http, request.collection))
+            result = await guard.run(
+                lambda: service.answer(request.query, mode=request.mode, k=request.k)
+            )
+            meta = {
+                "__meta__": {
+                    "method": result["method"],
+                    "coverage": result["coverage"],
+                    "cited": result["cited"],
+                    "latency_ms": result["latency_ms"],
+                    "insufficient": result["insufficient_evidence"],
+                }
+            }
+            yield f"data: {json.dumps(meta)}\n\n"
+            text = result["answer"]
+            for i in range(0, len(text), 40):
+                yield f"data: {text[i:i+40]}\n\n"
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(_event_generator(), media_type="text/event-stream")
+
+    @protected.post("/conversation/answer")
+    async def conversation_answer(request: ConversationRequest, http: Request) -> dict[str, Any]:
+        """Answer within a stateful conversation session.
+
+        Previous turns are used as context, so follow-up questions can refer to
+        earlier answers. Returns the answer plus the session id and turn index.
+        """
+        service = await guard.run(lambda: service_for(http, request.collection))
+
+        def work() -> dict[str, Any]:
+            turn = service.conversation.answer(
+                request.session_id, request.query, mode=request.mode, k=request.k
+            )
+            return {
+                "session_id": request.session_id,
+                "turn_index": turn.index,
+                "query": turn.question,
+                "answer": turn.answer.answer,
+                "method": turn.answer.method,
+                "coverage": turn.answer.coverage,
+                "cited": turn.answer.cited,
+                "latency_ms": turn.answer.latency_ms,
+                "insufficient": turn.answer.insufficient,
+                "evidence": [e.as_dict() for e in turn.answer.evidence],
+                "notes": turn.answer.notes,
+            }
+
+        try:
+            return await guard.run(work)
+        except KeyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @protected.get("/conversation/{session_id}/history")
+    async def conversation_history(
+        session_id: str, http: Request, collection: str = collection_query()
+    ) -> dict[str, Any]:
+        """List the recent turns of a conversation session."""
+        service = await guard.run(lambda: service_for(http, collection))
+        history = service.conversation.history(session_id)
+        if history is None:
+            raise HTTPException(status_code=404, detail=f"no session {session_id!r}")
+        return {
+            "session_id": session_id,
+            "turns": [
+                {
+                    "turn_index": t.index,
+                    "question": t.question,
+                    "answer": t.answer.answer,
+                    "method": t.answer.method,
+                    "cited": t.answer.cited,
+                }
+                for t in history
+            ],
+        }
+
+    @protected.delete("/conversation/{session_id}")
+    async def conversation_delete(
+        session_id: str, http: Request, collection: str = collection_query()
+    ) -> dict[str, Any]:
+        """Delete a conversation session."""
+        service = await guard.run(lambda: service_for(http, collection))
+        removed = service.conversation.delete(session_id)
+        if not removed:
+            raise HTTPException(status_code=404, detail=f"no session {session_id!r}")
+        return {"deleted": session_id}
 
     @protected.get("/communities")
     async def communities(

@@ -962,6 +962,8 @@ the service runs the same check before it loads anything, and warns about
 | `NEURALSEARCH_LOG_FORMAT` | `text` (`json` in Docker) | `json` writes one JSON object per log line, with the request id |
 | `NEURALSEARCH_LOG_LEVEL` | `INFO` | `DEBUG` also logs health probes and metric scrapes |
 | `NEURALSEARCH_TRACING` | empty | `1` turns on W3C trace-context: every request gets a trace id, echoes it in the response `traceparent` header and puts it on each log line, so calls can be followed across services |
+| `NEURALSEARCH_CONVERSATION_MAX_TURNS` | `5` | how many previous turns a conversation session keeps as context for follow-up questions |
+| `NEURALSEARCH_CONVERSATION_TTL_S` | `600` | seconds of inactivity after which a conversation session expires |
 | `NEURALSEARCH_LAZY_START` | empty | `1` builds the indices on the first request instead of at start-up |
 | `NEURALSEARCH_DATA` / `NEURALSEARCH_CACHE` | `data/` / `cache/` | where datasets and embeddings are kept |
 

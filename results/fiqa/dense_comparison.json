@@ -1,0 +1,300 @@
+{
+  "dataset": "fiqa",
+  "documents": 57638,
+  "queries": 648,
+  "encoder": "bge-small-en-v1.5",
+  "encode_s": 2770.51,
+  "vectors_shape": [
+    57638,
+    384
+  ],
+  "records": [
+    {
+      "config": "bm25",
+      "metrics": {
+        "nDCG@10": 0.2321,
+        "Recall@10": 0.2926,
+        "MRR@10": 0.2865,
+        "nDCG@100": 0.2837,
+        "Recall@100": 0.4938,
+        "MRR@100": 0.2952,
+        "Recall@2": 0.1549,
+        "Recall@5": 0.2335,
+        "P@10": 0.0642,
+        "queries": 648.0
+      },
+      "latency": {
+        "mean_ms": 2.665,
+        "p50_ms": 2.461,
+        "p95_ms": 4.91,
+        "p99_ms": 5.881,
+        "qps": 375.27
+      },
+      "supporting_fact_recall": {
+        "@2": 0.1549,
+        "@5": 0.2335,
+        "@10": 0.2926
+      },
+      "index": {
+        "documents": 57638,
+        "terms": 77325,
+        "postings": 4848844,
+        "avg_doc_len": 138.679,
+        "removed_slots": 0,
+        "index_size_bytes": 83094887,
+        "k1": 0.9,
+        "b": 0.4,
+        "idf_mode": "lucene",
+        "backend": "bm25",
+        "build_time_s": 6.716,
+        "last_update_s": 0.0,
+        "size_bytes": 83094887
+      }
+    },
+    {
+      "config": "dense-flat",
+      "metrics": {
+        "nDCG@10": 0.4035,
+        "Recall@10": 0.4639,
+        "MRR@10": 0.4879,
+        "nDCG@100": 0.4658,
+        "Recall@100": 0.6963,
+        "MRR@100": 0.495,
+        "Recall@2": 0.2916,
+        "Recall@5": 0.3806,
+        "P@10": 0.1108,
+        "queries": 648.0
+      },
+      "latency": {
+        "mean_ms": 11.364,
+        "p50_ms": 9.227,
+        "p95_ms": 23.48,
+        "p99_ms": 32.953,
+        "qps": 88.0
+      },
+      "supporting_fact_recall": {
+        "@2": 0.2916,
+        "@5": 0.3806,
+        "@10": 0.4639
+      },
+      "index": {
+        "backend": "flat",
+        "vectors": 57638,
+        "dim": 384,
+        "build_time_s": 0.0,
+        "size_bytes": 88531968,
+        "encoder": "bge-small-en-v1.5",
+        "device": "cpu",
+        "fp16": false,
+        "removed_vectors": 0
+      }
+    },
+    {
+      "config": "dense-hnsw",
+      "metrics": {
+        "nDCG@10": 0.4023,
+        "Recall@10": 0.4639,
+        "MRR@10": 0.4866,
+        "nDCG@100": 0.4637,
+        "Recall@100": 0.6935,
+        "MRR@100": 0.4936,
+        "Recall@2": 0.2897,
+        "Recall@5": 0.3786,
+        "P@10": 0.1108,
+        "queries": 648.0
+      },
+      "latency": {
+        "mean_ms": 16.235,
+        "p50_ms": 15.31,
+        "p95_ms": 22.349,
+        "p99_ms": 33.308,
+        "qps": 61.6
+      },
+      "supporting_fact_recall": {
+        "@2": 0.2897,
+        "@5": 0.3786,
+        "@10": 0.4639
+      },
+      "index": {
+        "backend": "own-hnsw-cpp",
+        "vectors": 57638,
+        "dim": 384,
+        "build_time_s": 7.166,
+        "size_bytes": 123403740,
+        "M": 32,
+        "ef_construction": 200,
+        "ef_search": 64,
+        "levels": 5,
+        "links": 2905981,
+        "encoder": "bge-small-en-v1.5",
+        "device": "cpu",
+        "fp16": false,
+        "removed_vectors": 0
+      }
+    },
+    {
+      "config": "hybrid-rrf",
+      "metrics": {
+        "nDCG@10": 0.3504,
+        "Recall@10": 0.4172,
+        "MRR@10": 0.4246,
+        "nDCG@100": 0.4234,
+        "Recall@100": 0.6828,
+        "MRR@100": 0.4347,
+        "Recall@2": 0.2518,
+        "Recall@5": 0.3442,
+        "P@10": 0.0965,
+        "queries": 648.0
+      },
+      "latency": {
+        "mean_ms": 13.827,
+        "p50_ms": 12.06,
+        "p95_ms": 25.584,
+        "p99_ms": 31.118,
+        "qps": 72.32
+      },
+      "supporting_fact_recall": {
+        "@2": 0.251,
+        "@5": 0.3442,
+        "@10": 0.4167
+      },
+      "index": {
+        "backend": "hybrid-bm25+dense-flat",
+        "fusion": "rrf",
+        "parallel": false,
+        "k_rrf": 60,
+        "depths": [
+          100,
+          100
+        ],
+        "weights": null,
+        "components": [
+          {
+            "documents": 57638,
+            "terms": 77325,
+            "postings": 4848844,
+            "avg_doc_len": 138.679,
+            "removed_slots": 0,
+            "index_size_bytes": 83094887,
+            "k1": 0.9,
+            "b": 0.4,
+            "idf_mode": "lucene",
+            "backend": "bm25",
+            "build_time_s": 6.716,
+            "last_update_s": 0.0,
+            "size_bytes": 83094887
+          },
+          {
+            "backend": "flat",
+            "vectors": 57638,
+            "dim": 384,
+            "build_time_s": 0.0,
+            "size_bytes": 88531968,
+            "encoder": "bge-small-en-v1.5",
+            "device": "cpu",
+            "fp16": false,
+            "removed_vectors": 0
+          }
+        ]
+      }
+    }
+  ],
+  "paired_bootstrap": {
+    "hybrid-rrf_vs_dense-flat": {
+      "mean_delta": -0.0531,
+      "ci95": [
+        -0.0714,
+        -0.0346
+      ],
+      "wins": 150,
+      "losses": 218,
+      "ties": 280
+    },
+    "dense-hnsw_vs_dense-flat": {
+      "mean_delta": -0.0012,
+      "ci95": [
+        -0.0047,
+        0.0011
+      ],
+      "wins": 4,
+      "losses": 2,
+      "ties": 642
+    }
+  },
+  "hybrid_weight_sensitivity": [
+    {
+      "weights": [
+        1.0,
+        0.25
+      ],
+      "nDCG@10": 0.2998,
+      "Recall@100": 0.4938
+    },
+    {
+      "weights": [
+        1.0,
+        0.5
+      ],
+      "nDCG@10": 0.322,
+      "Recall@100": 0.6171
+    },
+    {
+      "weights": [
+        1.0,
+        0.75
+      ],
+      "nDCG@10": 0.3348,
+      "Recall@100": 0.6621
+    },
+    {
+      "weights": [
+        1.0,
+        1.0
+      ],
+      "nDCG@10": 0.3504,
+      "Recall@100": 0.6828
+    },
+    {
+      "weights": [
+        1.0,
+        1.25
+      ],
+      "nDCG@10": 0.3603,
+      "Recall@100": 0.6893
+    },
+    {
+      "weights": [
+        1.0,
+        1.5
+      ],
+      "nDCG@10": 0.3676,
+      "Recall@100": 0.6988
+    },
+    {
+      "weights": [
+        1.0,
+        2.0
+      ],
+      "nDCG@10": 0.3792,
+      "Recall@100": 0.7002
+    }
+  ],
+  "provenance": {
+    "git_sha": "1344def39e7f87ce8375a0868817c5c2c9305cdb",
+    "git_dirty": true,
+    "timestamp": "2026-12-19T17:34:23+00:00",
+    "hardware": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+      "cpu_count": 20,
+      "python": "3.12.10",
+      "torch": "2.15.0+cpu",
+      "cuda_available": false
+    },
+    "command": "benchmarks/evaluate_fiqa.py --batch-size 256 --device auto",
+    "seed": 42,
+    "device": "auto",
+    "batch_size": 256,
+    "encode_s": 2770.51
+  }
+}

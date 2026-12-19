@@ -375,6 +375,21 @@ SETTINGS: tuple[Setting, ...] = (
         "can be followed across services.",
         "running",
     ),
+    _s(
+        "CONVERSATION_MAX_TURNS",
+        "5",
+        "int",
+        "How many previous turns a conversation session keeps as context for "
+        "follow-up questions.",
+        "running",
+    ),
+    _s(
+        "CONVERSATION_TTL_S",
+        "600",
+        "int",
+        "Seconds of inactivity after which a conversation session expires.",
+        "running",
+    ),
 )
 
 BY_NAME: dict[str, Setting] = {s.name: s for s in SETTINGS}
