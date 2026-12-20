@@ -464,31 +464,41 @@ def create_app(
 
     @protected.post("/answer/stream")
     async def answer_stream(request: StreamAnswerRequest, http: Request) -> StreamingResponse:
-        """Stream the answer text as Server-Sent Events, one chunk per line.
+        """Stream the answer text as Server-Sent Events, one chunk per event.
 
-        Each ``data:`` line is a fragment of the answer; the final line is
+        Each event is a fragment of the answer; the final event is
         ``data: [DONE]``. Metadata (coverage, citations, method, latency) is
-        sent as the first ``data:`` line wrapped in JSON with a ``__meta__`` key.
+        sent as the first event wrapped in JSON with a ``__meta__`` key.
+        Errors (unknown mode, timeout) are answered before streaming starts, so
+        they keep their normal HTTP status instead of breaking the event stream.
         """
+        try:
+            result = await guard.run(
+                lambda: service_for(http, request.collection).answer(
+                    request.query, mode=request.mode, k=request.k
+                )
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        meta = {
+            "__meta__": {
+                "method": result["method"],
+                "coverage": result["coverage"],
+                "cited": result["cited"],
+                "latency_ms": result["latency_ms"],
+                "insufficient": result["insufficient_evidence"],
+            }
+        }
 
         async def _event_generator() -> AsyncIterator[str]:
-            service = await guard.run(lambda: service_for(http, request.collection))
-            result = await guard.run(
-                lambda: service.answer(request.query, mode=request.mode, k=request.k)
-            )
-            meta = {
-                "__meta__": {
-                    "method": result["method"],
-                    "coverage": result["coverage"],
-                    "cited": result["cited"],
-                    "latency_ms": result["latency_ms"],
-                    "insufficient": result["insufficient_evidence"],
-                }
-            }
             yield f"data: {json.dumps(meta)}\n\n"
             text = result["answer"]
             for i in range(0, len(text), 40):
-                yield f"data: {text[i:i+40]}\n\n"
+                # Every line of an SSE event needs its own ``data:`` prefix or a
+                # newline inside the answer would end the event early.
+                lines = text[i : i + 40].split("\n")
+                yield "".join(f"data: {line}\n" for line in lines) + "\n"
             yield "data: [DONE]\n\n"
 
         return StreamingResponse(_event_generator(), media_type="text/event-stream")

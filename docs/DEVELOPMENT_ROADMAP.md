@@ -33,14 +33,18 @@ synthetic slowdown; attempts on 2026-12-15 ran under heavy machine load and
 were discarded. Success stays: within 2x of hnswlib at unchanged recall,
 verified by `python scripts/run_sweep.py`.
 
-## 2. Answer faithfulness — blocked on data
+## 2. Answer faithfulness — harness built, measurement pending
 
 Citation precision is measured (0.625 on SciFact, 95 % CI 0.566–0.684).
-Faithfulness is not, because there is no reference answer text. Work: add a small
-question/answer set with citations (or a model-judged protocol with a fixed
-judge), then report answer accuracy next to citation precision. Do not claim
-improvement before this exists. Definitions and the refusal analysis are in
-`docs/EVALUATION.md`.
+Faithfulness is not, because there is no fixed reference answer set. The
+harness now exists: `eval/qa_dataset.py` builds reference answer spans from
+BEIR queries and relevant documents, and `eval/llm_judge.py` records
+correctness, citation grounding and refusal appropriateness from an LLM judge.
+The spans are extracted from corpus passages rather than written by annotators,
+and no fixed-judge run has been committed yet. Work: run the judge with a fixed
+model and dataset, write the record under `results/`, and report answer
+accuracy next to citation precision. Do not claim improvement before this
+exists. Definitions and the refusal analysis are in `docs/EVALUATION.md`.
 
 ## 2b. Coverage word forms — measured, stemming not shipped
 

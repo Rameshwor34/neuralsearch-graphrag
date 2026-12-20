@@ -206,6 +206,11 @@ def test_histogram_is_thread_safe():
 
 def test_route_labels_are_bounded():
     assert route_label("/search") == "/search"
+    assert route_label("/search/batch") == "/search/batch"
+    assert route_label("/answer/stream") == "/answer/stream"
+    assert route_label("/conversation/answer") == "/conversation/answer"
+    assert route_label("/conversation/session-123") == "/conversation/{id}"
+    assert route_label("/conversation/session-123/history") == "/conversation/{id}/history"
     assert route_label("/documents/some/secret-id") == "/documents/{id}"
     assert route_label("/wp-admin/../etc") == "other"
 

@@ -379,8 +379,7 @@ SETTINGS: tuple[Setting, ...] = (
         "CONVERSATION_MAX_TURNS",
         "5",
         "int",
-        "How many previous turns a conversation session keeps as context for "
-        "follow-up questions.",
+        "How many previous turns a conversation session keeps as context for follow-up questions.",
         "running",
     ),
     _s(

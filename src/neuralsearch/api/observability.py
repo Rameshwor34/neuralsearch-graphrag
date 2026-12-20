@@ -168,10 +168,16 @@ def parse_traceparent(header: str | None) -> tuple[str, str, bool] | None:
 
 def route_label(path: str) -> str:
     """A bounded label for a request path (ids never become label values)."""
-    if path.startswith("/documents/"):
-        return "/documents/{id}"
     if path in KNOWN_ROUTES:
         return path
+    if path.startswith("/documents/"):
+        return "/documents/{id}"
+    if path.startswith("/conversation/"):
+        rest = path[len("/conversation/") :]
+        if rest.endswith("/history") and rest != "/history":
+            return "/conversation/{id}/history"
+        if rest and "/" not in rest:
+            return "/conversation/{id}"
     return "other"
 
 
@@ -179,11 +185,15 @@ KNOWN_ROUTES = frozenset(
     {
         "/",
         "/search",
+        "/search/batch",
         "/compare",
         "/answer",
+        "/answer/stream",
+        "/conversation/answer",
         "/explain",
         "/communities",
         "/modes",
+        "/collections",
         "/documents",
         "/health",
         "/health/live",

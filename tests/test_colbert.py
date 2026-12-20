@@ -99,6 +99,41 @@ def test_colbert_stats() -> None:
     assert stats["dim"] == 4
 
 
+def test_colbert_add_records_offsets_per_passage() -> None:
+    index = ColBERTIndex()
+    index.build(
+        [np.array([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]], dtype=np.float32)],
+        ["a"],
+    )
+    index.add(
+        [
+            np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float32),
+            np.array([[0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]], dtype=np.float32),
+        ],
+        ["b", "c"],
+    )
+    assert index.corpus_ids == ["a", "b", "c"]
+    assert index.offsets is not None
+    assert index.offsets.tolist() == [0, 2, 3, 5]
+    query = np.array([[0.0, 0.0, 1.0, 0.0]], dtype=np.float32)
+    hits = index.search_vector(query, k=3)
+    assert hits[0][0] == 2
+    assert hits[0][1] == pytest.approx(1.0)
+
+
+def test_colbert_add_replaces_existing_id() -> None:
+    encoder = _FakeEncoder()
+    retriever = ColBERTRetriever(encoder, ["d1", "d2"], encoder.encode_passage_tokens(["d1", "d2"]))
+    retriever.add(
+        ["d2"],
+        [np.array([[0.0, 0.0, 1.0, 0.0]], dtype=np.float32)],
+    )
+    hits = retriever.search("anything", k=5)
+    assert [doc_id for doc_id, _ in hits] == ["d1", "d2"]
+    assert hits[0][1] == pytest.approx(2.0)
+    assert hits[1][1] == pytest.approx(0.0)
+
+
 def test_colbert_encoder_default_model() -> None:
     encoder = ColBERTEncoder(model="bge-small-en-v1.5")
     assert encoder.name == "bge-small-en-v1.5"

@@ -76,12 +76,36 @@ def test_summarise_aggregates() -> None:
     from neuralsearch.rag.evaluate import summarise
 
     rows = [
-        {"refusal": False, "citations": 1, "cited_precision": 1.0, "gold_in_evidence": True,
-         "coverage": 0.8, "faithfulness": 1.0, "withheld": 0, "latency_ms": 10.0,
-         "method": "extractive", "em": 1.0, "f1": 1.0, "contains": 1.0, "answer_in_evidence": True},
-        {"refusal": True, "citations": 0, "cited_precision": None, "gold_in_evidence": False,
-         "coverage": 0.2, "faithfulness": None, "withheld": 0, "latency_ms": 5.0,
-         "method": "none", "em": 0.0, "f1": 0.0, "contains": 0.0, "answer_in_evidence": False},
+        {
+            "refusal": False,
+            "citations": 1,
+            "cited_precision": 1.0,
+            "gold_in_evidence": True,
+            "coverage": 0.8,
+            "faithfulness": 1.0,
+            "withheld": 0,
+            "latency_ms": 10.0,
+            "method": "extractive",
+            "em": 1.0,
+            "f1": 1.0,
+            "contains": 1.0,
+            "answer_in_evidence": True,
+        },
+        {
+            "refusal": True,
+            "citations": 0,
+            "cited_precision": None,
+            "gold_in_evidence": False,
+            "coverage": 0.2,
+            "faithfulness": None,
+            "withheld": 0,
+            "latency_ms": 5.0,
+            "method": "none",
+            "em": 0.0,
+            "f1": 0.0,
+            "contains": 0.0,
+            "answer_in_evidence": False,
+        },
     ]
     summary = summarise(rows)
     assert summary["queries"] == 2

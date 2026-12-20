@@ -7,11 +7,12 @@ documents matching the *surface* query terms, so multi-hop questions fail.
 
 Two modules close the gap:
 
-* :mod:`neuralsearch.rag.decompose` -- breaks one question into sub-questions,
-  retrieves for each, and synthesises an answer with citations from every hop.
-* :mod:`neuralsearch.rag.iterative` -- an explicit retrieve → reason → retrieve
-  → answer loop (Self-RAG / FLARE pattern). Each round scores whether the
-  evidence suffices; if not, it rewrites the query and retrieves again.
+* :mod:`neuralsearch.rag.decompose` -- ``DecomposeAnswerer`` breaks one question
+  into sub-questions, retrieves for each, and synthesises an answer whose
+  citation markers point into the merged evidence list.
+* ``IterativeRetriever`` in this module -- an explicit retrieve → reason →
+  retrieve → answer loop (Self-RAG / FLARE pattern). Each round scores whether
+  the evidence suffices; if not, it rewrites the query and retrieves again.
 
 Both integrate with the existing :class:`neuralsearch.rag.answer.Answerer` and
 the API ``/answer`` flow, so they work with any loaded mode (bm25, dense,
@@ -19,8 +20,7 @@ hybrid, graph, colbert).
 
 Examples::
 
-    from neuralsearch.rag.decompose import DecomposeAnswerer
-    from neuralsearch.rag.iterative import IterativeRetriever
+    from neuralsearch.rag.decompose import DecomposeAnswerer, IterativeRetriever
 
     service = ...  # neuralsearch.api.service.SearchService
     decomposer = DecomposeAnswerer(service._answerer, service.retrievers, service.texts)
@@ -34,12 +34,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 from neuralsearch.rag.answer import Answer, Answerer, Evidence
 
 _SUBQUESTION = re.compile(r"^\s*\d+\.\s*(.+?)\s*$", re.MULTILINE)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
+_MARKER = re.compile(r"\[(\d+)\]")
 
 
 def _default_decompose(question: str) -> list[str]:
@@ -54,9 +56,7 @@ def _default_decompose(question: str) -> list[str]:
         if not chunk:
             continue
         lower = chunk.lower()
-        if any(
-            w in lower for w in (" and ", " or ", " that ", " which ", " who ", " because ")
-        ):
+        if any(w in lower for w in (" and ", " or ", " that ", " which ", " who ", " because ")):
             for piece in re.split(r"\s+(?:and|or|that|which|who|because)\s+", chunk, maxsplit=1):
                 piece = piece.strip()
                 if piece and piece not in parts:
@@ -107,9 +107,7 @@ class DecomposeAnswerer:
             seen = [question]
         return seen
 
-    def answer(
-        self, question: str, mode: str | None = None, k: int = 20
-    ) -> Answer:
+    def answer(self, question: str, mode: str | None = None, k: int = 20) -> Answer:
         """Decompose, answer each sub-question, and fuse into one answer."""
         mode = mode or ("hybrid" if "hybrid" in self.retrievers else next(iter(self.retrievers)))
         subquestions = self._subquestions(question)
@@ -117,57 +115,78 @@ class DecomposeAnswerer:
             return self.answerer.answer(question, mode=mode, k=k)
 
         hop_answers: list[Answer] = []
-        all_evidence: list[Evidence] = []
         notes: list[str] = [f"decomposed into {len(subquestions)} sub-questions"]
         for sub in subquestions:
             ans = self.answerer.answer(sub, mode=mode, k=k)
             hop_answers.append(ans)
-            for item in ans.evidence:
-                if item.doc_id not in {e.doc_id for e in all_evidence}:
-                    all_evidence.append(item)
             if ans.notes:
                 notes.append(f"[{sub}] {'; '.join(ans.notes)}")
 
-        # Synthesise: prefer the hop with the best coverage, then append
-        # unique cited sentences from the others, each keeping its marker.
-        best = max(hop_answers, key=lambda a: a.coverage) if hop_answers else None
-        parts: list[str] = []
-        cited: list[int] = []
-        if best and best.answer and best.method != "none":
-            parts.append(best.answer)
-            cited.extend(best.cited)
+        # Each hop numbered its own evidence from 1. Merge the evidence and
+        # rewrite every hop's markers so they point at the merged list; a
+        # passage reused by two hops keeps one number.
+        merged_evidence: list[Evidence] = []
+        marker_by_doc: dict[str, int] = {}
+        remapped: list[tuple[Answer, str]] = []
         for ans in hop_answers:
-            if ans is best:
-                continue
-            for sentence in _SENTENCE.split(ans.answer):
-                sentence = sentence.strip()
-                if not sentence:
+            mapping: dict[int, int] = {}
+            for item in ans.evidence:
+                marker = marker_by_doc.get(item.doc_id)
+                if marker is None:
+                    marker = len(merged_evidence) + 1
+                    marker_by_doc[item.doc_id] = marker
+                    merged_evidence.append(replace(item, marker=marker))
+                mapping[item.marker] = marker
+
+            def remap_marker(match: re.Match[str], map_: dict[int, int] = mapping) -> str:
+                old = int(match.group(1))
+                return f"[{map_[old]}]" if old in map_ else ""
+
+            text = _MARKER.sub(remap_marker, ans.answer or "")
+            text = re.sub(r"\s{2,}", " ", text).strip()
+            remapped.append((ans, text))
+
+        # Synthesise: the best-covered answered hop keeps its full text; other
+        # answered hops contribute unique cited sentences in their own words.
+        active = [
+            (ans, text)
+            for ans, text in remapped
+            if ans.method != "none" and text and _MARKER.search(text)
+        ]
+        parts: list[str] = []
+        seen_sentences: set[str] = set()
+        best_ans: Answer | None = None
+        if active:
+            best_ans, best_text = max(active, key=lambda pair: pair[0].coverage)
+            parts.append(best_text)
+            seen_sentences.update(_SENTENCE.split(best_text))
+            for ans, text in remapped:
+                if ans is best_ans or ans.method == "none" or not text:
                     continue
-                markers = [m for m in ans.cited]
-                for m in markers:
-                    if m not in cited:
-                        cited.append(m)
-                        parts.append(f"{sentence} [{m}]")
-                        break
+                for sentence in _SENTENCE.split(text):
+                    sentence = sentence.strip()
+                    if not sentence or sentence in seen_sentences or not _MARKER.search(sentence):
+                        continue
+                    seen_sentences.add(sentence)
+                    parts.append(sentence)
 
-        combined = " ".join(parts) if parts else ""
-        all_refused = all(a.method == "none" for a in hop_answers)
-        method = "decompose" if combined and not all_refused else "none"
-        if not combined or all_refused:
+        combined = " ".join(parts)
+        method = "decompose" if combined else "none"
+        if not combined:
             combined = "No supporting evidence found in the corpus for this question."
-            method = "none"
 
+        cited = sorted({int(m) for m in _MARKER.findall(combined)})
         coverage = max((a.coverage for a in hop_answers), default=0.0)
         return Answer(
             query=question,
             mode=mode,
             answer=combined,
             method=method,
-            evidence=all_evidence,
+            evidence=merged_evidence,
             coverage=coverage,
-            cited=sorted(set(cited)),
+            cited=cited,
             notes=notes,
-            faithfulness=best.faithfulness if best else None,
+            faithfulness=best_ans.faithfulness if best_ans is not None else None,
         )
 
 
@@ -219,9 +238,7 @@ class IterativeRetriever:
         extra = " ".join(missing[:6])
         return f"{question} ({extra})"
 
-    def answer(
-        self, question: str, mode: str | None = None, k: int = 20
-    ) -> Answer:
+    def answer(self, question: str, mode: str | None = None, k: int = 20) -> Answer:
         """Run the retrieve → reason → retrieve → answer loop."""
         mode = mode or ("hybrid" if "hybrid" in self.retrievers else next(iter(self.retrievers)))
         retriever = self.retrievers[mode]
@@ -229,7 +246,6 @@ class IterativeRetriever:
         notes: list[str] = []
         evidence: list[Evidence] = []
         coverage = 0.0
-        answer = None
 
         for round_no in range(1, self.max_rounds + 1):
             hits = retriever.search(current, k=max(k, 6))
@@ -245,18 +261,40 @@ class IterativeRetriever:
             notes.append(f"missing terms: {', '.join(missing[:4])}")
 
         if self.answerer is not None:
-            answer = self.answerer.answer(question, mode=mode, k=k)
-            # Fuse iterative evidence into the answer's evidence list.
-            for item in evidence:
-                if item.doc_id not in {e.doc_id for e in answer.evidence}:
-                    answer.evidence.append(item)
-            answer.coverage = max(answer.coverage, coverage)
+            # Answer from the evidence the loop ended with, through the same
+            # Answerer guards (coverage threshold, LLM prompts, faithfulness).
+            # A fixed retriever keeps one consistent marker numbering instead
+            # of mixing the hop's evidence with a fresh retrieval's markers.
+            fixed_hits = [(item.doc_id, item.score) for item in evidence]
+            fixed = _FixedRetriever(mode, fixed_hits)
+            answerer = Answerer(
+                retrievers={**self.answerer.retrievers, mode: fixed},
+                texts=self.answerer.texts,
+                llm=self.answerer.llm,
+                max_passages=self.answerer.max_passages,
+                max_chars=self.answerer.max_chars,
+                min_coverage=self.answerer.min_coverage,
+                min_faithfulness=self.answerer.min_faithfulness,
+                match=self.answerer.match,
+            )
+            answer = answerer.answer(question, mode=mode, k=k)
             answer.notes = notes + answer.notes
             return answer
 
         # Fallback extractive answer without an Answerer.
         from neuralsearch.rag.answer import extractive_answer
 
+        final_coverage = self._coverage(question, evidence)
+        if final_coverage < self.min_coverage:
+            return Answer(
+                query=question,
+                mode=mode,
+                answer="No supporting evidence found in the corpus for this question.",
+                method="none",
+                evidence=evidence,
+                coverage=final_coverage,
+                notes=notes,
+            )
         combined = extractive_answer(question, evidence)
         if not combined:
             combined = "No supporting evidence found in the corpus for this question."
@@ -265,9 +303,9 @@ class IterativeRetriever:
             query=question,
             mode=mode,
             answer=combined,
-            method="iterative" if coverage >= self.min_coverage else "none",
+            method="iterative" if cited else "none",
             evidence=evidence,
-            coverage=coverage,
+            coverage=final_coverage,
             cited=cited,
             notes=notes,
         )
@@ -280,7 +318,13 @@ class IterativeRetriever:
             if not text:
                 continue
             evidence.append(
-                Evidence(marker=rank, doc_id=doc_id, rank=rank, score=float(score), text=text)
+                Evidence(
+                    marker=len(evidence) + 1,
+                    doc_id=doc_id,
+                    rank=rank,
+                    score=float(score),
+                    text=text,
+                )
             )
         return evidence
 
@@ -288,3 +332,17 @@ class IterativeRetriever:
         from neuralsearch.rag.answer import evidence_coverage
 
         return evidence_coverage(question, evidence)
+
+
+class _FixedRetriever:
+    """Return a fixed ranked hit list; lets an Answerer read loop evidence."""
+
+    def __init__(self, name: str, hits: Sequence[tuple[str, float]]) -> None:
+        self.name = name
+        self._hits = list(hits)
+
+    def search(self, query: str, k: int = 100) -> list[tuple[str, float]]:
+        return self._hits[:k]
+
+    def stats(self) -> dict[str, Any]:
+        return {"backend": f"iterative+{self.name}", "hits": len(self._hits)}

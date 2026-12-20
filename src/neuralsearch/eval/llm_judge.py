@@ -94,8 +94,13 @@ def _parse_judgment(text: str) -> Judgment:
         label, justification = text, ""
     label = label.strip().upper()
     justification = justification.strip()
-    score = {"CORRECT": 1.0, "PARTIAL": 0.5, "WRONG": 0.0,
-             "APPROPRIATE": 1.0, "INAPPROPRIATE": 0.0}.get(label, 0.0)
+    score = {
+        "CORRECT": 1.0,
+        "PARTIAL": 0.5,
+        "WRONG": 0.0,
+        "APPROPRIATE": 1.0,
+        "INAPPROPRIATE": 0.0,
+    }.get(label, 0.0)
     return Judgment(label=label, justification=justification, score=score)
 
 
@@ -125,9 +130,7 @@ class JudgeEvaluator:
         )
         return _parse_judgment(self._call(prompt))
 
-    def refusal_judgment(
-        self, question: str, candidate: str, reference: str
-    ) -> Judgment:
+    def refusal_judgment(self, question: str, candidate: str, reference: str) -> Judgment:
         prompt = self.refusal_prompt.format(
             question=question, reference=reference, candidate=candidate
         )
@@ -147,7 +150,8 @@ class JudgeEvaluator:
         correct = self.correctness(question, answer, reference)
         grounding = _lexical_grounding(answer, evidence)
         refusal = None
-        if correct.label == "WRONG" and ("insufficient" in answer.lower() or not answer.strip()):
+        lowered = answer.lower()
+        if not answer.strip() or "insufficient" in lowered or "no supporting evidence" in lowered:
             refusal = self.refusal_judgment(question, answer, reference)
         return EvaluationRecord(
             question=question,
@@ -179,7 +183,8 @@ class JudgeEvaluator:
             "mean_citation_grounding": round(sum(grounding_scores) / n, 4),
             "refusal_appropriate_share": (
                 round(sum(1 for r in refusals if r.refusal_appropriate) / len(refusals), 4)
-                if refusals else None
+                if refusals
+                else None
             ),
             "distribution": {
                 "correct": n_correct,

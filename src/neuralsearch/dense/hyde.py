@@ -31,6 +31,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+import numpy as np
+
 from neuralsearch.dense.retriever import DenseRetriever
 
 _HYDE_PROMPT = (
@@ -72,9 +74,9 @@ class HyDERetriever:
         hypothetical = self._hypothetical(query)
         return self.base.search(hypothetical, k=k)
 
-    def search_vector(self, query: str, k: int = 100) -> list[tuple[str, float]]:
+    def search_vector(self, vector: np.ndarray, k: int = 100) -> list[tuple[str, float]]:
         """Search with a precomputed query vector (passes through to base)."""
-        return self.base.search_vector(query, k=k)
+        return self.base.search_vector(vector, k=k)
 
     def stats(self) -> dict[str, Any]:
         stats = dict(self.base.stats())
@@ -101,18 +103,25 @@ class HyDEAnswerer:
         self.label = label
 
     def answer(self, question: str, mode: str | None = None, k: int = 20) -> Any:
-        # Temporarily swap the mode's retriever for the HyDE-wrapped one.
-        retrievers = self.answerer.retrievers
+        # Copy the Answerer with this mode routed through HyDE instead of
+        # mutating the shared retrievers dict, so concurrent requests cannot
+        # observe a half-swapped mapping.
+        from neuralsearch.rag.answer import Answerer
+
+        source = self.answerer
+        retrievers = source.retrievers
         chosen = mode or ("hybrid" if "hybrid" in retrievers else next(iter(retrievers)))
-        original = retrievers.get(chosen)
-        retrievers[chosen] = self.hyde
-        try:
-            return self.answerer.answer(question, mode=chosen, k=k)
-        finally:
-            if original is not None:
-                retrievers[chosen] = original
-            else:
-                retrievers.pop(chosen, None)
+        wrapped = Answerer(
+            retrievers={**retrievers, chosen: self.hyde},
+            texts=source.texts,
+            llm=source.llm,
+            max_passages=source.max_passages,
+            max_chars=source.max_chars,
+            min_coverage=source.min_coverage,
+            min_faithfulness=source.min_faithfulness,
+            match=source.match,
+        )
+        return wrapped.answer(question, mode=chosen, k=k)
 
     def stats(self) -> dict[str, Any]:
         return {"backend": f"hyde-answer+{self.hyde.name}"}

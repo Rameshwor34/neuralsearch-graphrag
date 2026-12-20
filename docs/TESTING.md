@@ -52,7 +52,16 @@ checks, for every push and pull request to `main`.
 | `test_tokenizer.py` | English gives the same tokens in both tokenizers; accents, case and full-width letters fold; Nepali, Russian and Arabic words stay whole; Chinese splits into character pairs; BM25 finds Nepali and Chinese documents; highlights mark the right words in French, Nepali and Chinese; the router counts words in any script; the tokenizer setting and the multilingual model |
 | `test_integrity.py` | cached embeddings are reused only for the same model commit, settings and passage text; an edited passage, a new revision, a short vector file or a cache from an older version is re-encoded; revision pins and the Hugging Face cache lookup |
 | `test_dense_index_choice.py` | which dense index the API builds: exact below the size threshold, C++ HNSW above it, fallbacks, forced kinds and HNSW parameters |
-| `test_api.py` | `/search`, `/compare`, `/explain`, `/answer`, `/communities`, `/metrics`, validation errors |
+| `test_colbert.py` | ColBERT MaxSim ranking, dead passages and compaction, multi-passage add offsets, replacement by id, retriever mapping, stats |
+| `test_evaluate_answers.py`, `test_qa_dataset.py` | answer evaluation over stub answerers; reference spans from BEIR, deterministic document order, JSONL round trip |
+| `test_answer_eval.py`, `test_answer_metrics.py` | answer scoring fields and aggregation |
+| `test_hyde.py` | hypothetical-answer retrieval, fallback on empty/error generation, vector pass-through, answerer without shared mutation |
+| `test_conversation.py` | rolling context window, expiry, history/delete, session deleted during an in-flight answer |
+| `test_decompose.py` | sub-question decomposition, citation remapping and evidence merge, reload of iterative evidence, low-coverage refusal |
+| `test_llm_judge.py` | judge parsing, refusal evaluation, grounding and summary counts |
+| `test_client.py` | typed client batch search, conversations, errors with request id, SSE streaming and plain-text endpoints |
+| `test_experiment.py` | experiment creation, version bump, result filing and close |
+| `test_api.py` | `/search`, `/search/batch`, `/compare`, `/explain`, `/answer`, `/answer/stream`, `/conversation/*`, `/communities`, `/metrics`, validation errors |
 | `test_report.py` | result records and table generation |
 | `test_ui_smoke.py` | the demo page in Chromium: answer with citations, citation jump, refusal badge, empty and over-long query errors, communities panel |
 
@@ -69,9 +78,10 @@ is installed there.
 
 ## Tests that are not here
 
-* No reference-based answer quality: there is no labelled question/answer set in
-  the repo. The reference-free support score and the injection guard are tested
-  in `test_guard.py`.
+* No committed reference-based answer quality result: `eval/qa_dataset.py`
+  and `eval/llm_judge.py` build the harness and are covered by tests, but no
+  fixed-judge measurement has been run yet. The reference-free support score
+  and the injection guard are tested in `test_guard.py`.
 * The load test (`benchmarks/load_test.py`) runs against the Docker image in CI,
   not in pytest; `test_load_test.py` checks the script itself.
 * No full-corpus benchmark in CI: it takes hours on CPU. Benchmarks are run

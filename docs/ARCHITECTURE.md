@@ -36,6 +36,8 @@ tests all speak it, so a new mode is a new class, not a new code path.
 | `lexical/splade.py` | SPLADE-style learned sparse encoder, CSR corpus cache, sparse dot-product retriever |
 | `dense/encoder.py` | sentence-transformers encoder, query prefix, fp16 when on GPU, vector cache |
 | `dense/backends.py` | flat (numpy), FAISS flat/HNSW, hnswlib, own HNSW, one registry |
+| `dense/colbert.py` | ColBERT-style token-level MaxSim retriever, token-embedding disk cache, incremental add/remove/compact |
+| `dense/hyde.py` | HyDE wrapper: retrieve with a hypothetical answer embedding, fall back to the question |
 | `dense/retriever.py` | encoder + index, query cache, per-query latency |
 | `hnsw/python_hnsw.py` | pure-Python HNSW: level sampling, heuristic selection, search |
 | `hnsw/selector.py` | picks the C++ extension when importable, else Python |
@@ -49,7 +51,13 @@ tests all speak it, so a new mode is a new class, not a new code path.
 | `graph/communities.py` | Louvain on the entity projection, extractive or Ollama summaries |
 | `graph/retriever.py` | seeds → k-hop neighbourhood → personalised PageRank → RRF |
 | `rag/answer.py` | numbered evidence, dedupe, extractive answer, optional LLM, citations |
+| `rag/conversation.py` | stateful conversation sessions with rolling context and idle expiry |
+| `rag/decompose.py` | query decomposition with merged citation numbering, and an iterative retrieve/reason loop |
 | `eval/metrics.py` | nDCG@10, Recall@100, MRR, P@10, latency percentiles |
+| `eval/qa_dataset.py` | reference QA pairs built from BEIR queries and relevant passages |
+| `eval/llm_judge.py` | LLM-judge correctness, grounding and refusal-appropriateness records |
+| `client.py` | typed HTTP client for search, answers, streaming, conversations and documents |
+| `experiment.py` | versioned experiment registry for result records |
 | `retrieval.py` | the protocol, the evaluation harness, result records |
 | `bench/pipeline.py` | one runner per dataset: builds every retriever, saves records |
 | `api/service.py` | search, compare, explain, answer, communities, counters |

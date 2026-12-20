@@ -864,8 +864,13 @@ to every key, and a key in the file works without also being in
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /search` | `{query, mode, k, offset, filters, highlights}`; `mode` is one of `bm25, dense, hybrid, rerank, graph, router, splade` |
+| `POST /search` | `{query, mode, k, offset, filters, highlights}`; `mode` is one of `bm25, dense, hybrid, rerank, graph, router, splade` (`colbert` when `NEURALSEARCH_COLBERT=1`) |
+| `POST /search/batch` | several searches served concurrently, capped by `NEURALSEARCH_MAX_CONCURRENCY` |
 | `POST /answer` | retrieval plus an answer with `[n]` citations and a coverage score |
+| `POST /answer/stream` | the same answer streamed as Server-Sent Events (metadata event, text chunks, `[DONE]`) |
+| `POST /conversation/answer` | answer inside a stateful conversation session, with prior turns as context |
+| `GET /conversation/{session_id}/history` | recent turns of a conversation session |
+| `DELETE /conversation/{session_id}` | delete a conversation session |
 | `POST /compare` | the same query through several modes at once (the demo UI uses this) |
 | `GET /explain` | score and rank per mode for one document, plus the graph path |
 | `GET /communities` | Louvain communities of the entity graph with summaries |
@@ -1076,10 +1081,10 @@ What is still open and what blocks it. Details are in
 | Item | Status | What it needs |
 |---|---|---|
 | Incremental ingestion | done | the documents API adds, replaces and deletes at run time; BM25, vectors and the graph change in place and changes survive restarts. Graph updates recompute weights from cached per-passage counts and match a cold rebuild on all 300 SciFact rankings (edge-weight delta 0.0) |
-| Answer faithfulness | blocked on data | a reference question/answer set or a fixed-judge protocol |
+| Answer faithfulness | harness built, not measured | `eval/qa_dataset.py` builds reference spans from BEIR; `eval/llm_judge.py` scores correctness and refusals; a fixed-judge run is still needed |
 | Graph on FiQA | measured, not worth it yet | a faster or better extractor (`en_core_web_sm` would take about 1.9 hours for +0.001 nDCG) |
 | HNSW thread sweep | open | a synthetic rerun on an idle machine; real SciFact vectors already favour all 20 threads |
-| Late interaction and a larger corpus | idea | a ColBERT-style fusion member; an MS MARCO passage subset behind the same interface |
+| Late interaction and a larger corpus | retriever implemented, fusion pending | `dense/colbert.py` adds token-level MaxSim retrieval with a disk cache; a fusion measurement is still open |
 
 ## Documentation
 

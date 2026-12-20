@@ -223,9 +223,7 @@ class BenchmarkRunner:
             self._colbert_matrices[dict_key] = (passages, build)
             self.build_log.append({"config": f"colbert-{encoder.name}", "build_time_s": build})
         passages, build = self._colbert_matrices[dict_key]
-        return ColBERTRetriever(
-            encoder, self.doc_ids, passages, label=label
-        )
+        return ColBERTRetriever(encoder, self.doc_ids, passages, label=label)
 
     def reranker(self) -> Any:
         if self._reranker is None:

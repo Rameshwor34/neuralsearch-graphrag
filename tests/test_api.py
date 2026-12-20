@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 pytest.importorskip("fastapi")
@@ -96,10 +98,13 @@ def test_batch_search_unknown_mode_is_400(client):
 
 
 def test_batch_search_rejects_empty_query(client):
-    assert client.post(
-        "/search/batch",
-        json={"collection": "default", "queries": [{"query": ""}]},
-    ).status_code == 422
+    assert (
+        client.post(
+            "/search/batch",
+            json={"collection": "default", "queries": [{"query": ""}]},
+        ).status_code
+        == 422
+    )
 
 
 def test_compare_runs_all_modes(client):
@@ -145,3 +150,89 @@ def test_answer_endpoint_unknown_mode_is_400(client):
 
 def test_communities_without_graph_is_503(client):
     assert client.get("/communities").status_code == 503
+
+
+def _sse_events(text: str) -> list[str]:
+    events: list[str] = []
+    for block in text.strip().split("\n\n"):
+        lines = [line[5:].lstrip() for line in block.splitlines() if line.startswith("data:")]
+        if lines:
+            events.append("\n".join(lines))
+    return events
+
+
+def test_answer_stream_sends_metadata_chunks_and_done(client):
+    response = client.post("/answer/stream", json={"query": "aspirin heart attack", "mode": "bm25"})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = _sse_events(response.text)
+    meta = json.loads(events[0])["__meta__"]
+    assert meta["method"] == "extractive"
+    assert meta["cited"] == [1]
+    assert meta["insufficient"] is False
+    assert events[-1] == "[DONE]"
+    streamed = "".join(events[1:-1])
+    assert "aspirin" in streamed.lower()
+    assert "[1]" in streamed
+
+
+def test_answer_stream_unknown_mode_is_400(client):
+    response = client.post("/answer/stream", json={"query": "aspirin", "mode": "nope"})
+    assert response.status_code == 400
+
+
+def test_answer_stream_frames_multiline_answer_as_valid_sse() -> None:
+    from neuralsearch.rag.answer import Answer
+
+    class LineAnswerer:
+        def answer(self, query: str, mode: str | None = None, k: int = 20) -> Answer:
+            return Answer(
+                query=query,
+                mode=mode or "bm25",
+                answer="line one\nline two",
+                method="extractive",
+                coverage=1.0,
+                cited=[],
+            )
+
+    service = SearchService(
+        corpus_ids=list(CORPUS),
+        texts=CORPUS,
+        retrievers={"bm25": StubRetriever("bm25", [("d1", 1.0)])},
+    )
+    service._answerer = LineAnswerer()  # type: ignore[assignment]
+    api = TestClient(create_app(service=service, bootstrap=False))
+    response = api.post("/answer/stream", json={"query": "aspirin", "mode": "bm25"})
+    assert response.status_code == 200
+    events = _sse_events(response.text)
+    assert events[-1] == "[DONE]"
+    assert "".join(events[1:-1]) == "line one\nline two"
+
+
+def test_conversation_answer_history_and_delete(client):
+    first = client.post(
+        "/conversation/answer",
+        json={"session_id": "s1", "query": "aspirin heart attack", "mode": "bm25"},
+    )
+    assert first.status_code == 200
+    assert first.json()["turn_index"] == 0
+    second = client.post(
+        "/conversation/answer",
+        json={"session_id": "s1", "query": "aspirin heart attack", "mode": "bm25"},
+    )
+    assert second.status_code == 200
+    assert second.json()["turn_index"] == 1
+    history = client.get("/conversation/s1/history")
+    assert history.status_code == 200
+    assert [t["turn_index"] for t in history.json()["turns"]] == [0, 1]
+    assert client.get("/conversation/missing/history").status_code == 404
+    assert client.delete("/conversation/s1").status_code == 200
+    assert client.delete("/conversation/s1").status_code == 404
+
+
+def test_conversation_answer_unknown_mode_is_400(client):
+    response = client.post(
+        "/conversation/answer",
+        json={"session_id": "s1", "query": "aspirin", "mode": "nope"},
+    )
+    assert response.status_code == 400

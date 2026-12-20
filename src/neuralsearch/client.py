@@ -11,8 +11,7 @@ reconstructing URLs, headers and error handling. Install the ``api`` extra
     client = NeuralSearchClient("http://127.0.0.1:8000", api_key="change-me")
     result = client.search("does aspirin reduce the risk of heart attack", mode="hybrid", k=5)
     answer = client.answer("does aspirin reduce the risk of heart attack", mode="hybrid")
-    for doc in client.add_documents([...]):
-        ...
+    client.add_documents([{"id": "d1", "text": "..."}])
 
 Every method raises :class:`NeuralSearchError` on non-2xx responses, carrying
 the server's ``detail`` and the ``X-Request-ID`` so a support ticket can quote
@@ -22,14 +21,16 @@ it. ``/`` and the ``/health`` probes are unauthenticated; everything else sends
 
 from __future__ import annotations
 
+import json
+from collections.abc import Iterator
 from typing import Any
+from urllib.parse import quote
 
 try:
     import httpx
 except ImportError as exc:  # pragma: no cover - httpx comes with the api extra
     raise ImportError(
-        "the NeuralSearch client needs httpx; install the api extra: "
-        "pip install -e '.[api]'"
+        "the NeuralSearch client needs httpx; install the api extra: pip install -e '.[api]'"
     ) from exc
 
 DEFAULT_BASE_URL = "http://127.0.0.1:8000"
@@ -83,6 +84,18 @@ class NeuralSearchClient:
             headers.update(extra)
         return headers
 
+    @staticmethod
+    def _error(response: Any) -> NeuralSearchError:
+        detail = response.text
+        request_id = response.headers.get("x-request-id")
+        try:
+            payload = response.json()
+            detail = payload.get("detail", detail)
+            request_id = request_id or payload.get("request_id")
+        except (ValueError, KeyError):
+            pass
+        return NeuralSearchError(response.status_code, detail, request_id)
+
     def _request(
         self,
         method: str,
@@ -95,15 +108,7 @@ class NeuralSearchClient:
             method, path, json=json, params=params, headers=self._headers()
         )
         if response.status_code >= 400:
-            detail = response.text
-            request_id = response.headers.get("x-request-id")
-            try:
-                payload = response.json()
-                detail = payload.get("detail", detail)
-                request_id = request_id or payload.get("request_id")
-            except (ValueError, KeyError):
-                pass
-            raise NeuralSearchError(response.status_code, detail, request_id)
+            raise self._error(response)
         if response.headers.get("content-type", "").startswith("text/plain"):
             return {"text": response.text}
         return response.json()
@@ -135,6 +140,19 @@ class NeuralSearchClient:
             },
         )
 
+    def search_batch(
+        self,
+        queries: list[dict[str, Any]],
+        *,
+        collection: str = "default",
+    ) -> dict[str, Any]:
+        """Run several searches concurrently; ``queries`` holds search JSON items."""
+        return self._request(
+            "POST",
+            "/search/batch",
+            json={"queries": queries, "collection": collection},
+        )
+
     def answer(
         self,
         query: str,
@@ -148,6 +166,76 @@ class NeuralSearchClient:
             "POST",
             "/answer",
             json={"query": query, "mode": mode, "k": k, "collection": collection},
+        )
+
+    def answer_stream(
+        self,
+        query: str,
+        *,
+        mode: str | None = None,
+        k: int = 20,
+        collection: str = "default",
+    ) -> Iterator[dict[str, Any] | str]:
+        """Yield the SSE answer events (metadata dict, text chunks, then ends)."""
+        payload = {"query": query, "mode": mode, "k": k, "collection": collection}
+        with self._client.stream(
+            "POST", "/answer/stream", json=payload, headers=self._headers()
+        ) as response:
+            if response.status_code >= 400:
+                response.read()
+                raise self._error(response)
+            for line in response.iter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                if data.startswith("{"):
+                    yield json.loads(data)
+                else:
+                    yield data
+
+    # ----------------------------------------------------------- conversations
+    def conversation_answer(
+        self,
+        session_id: str,
+        query: str,
+        *,
+        mode: str | None = None,
+        k: int = 20,
+        collection: str = "default",
+    ) -> dict[str, Any]:
+        """Answer inside a stateful conversation session."""
+        return self._request(
+            "POST",
+            "/conversation/answer",
+            json={
+                "session_id": session_id,
+                "query": query,
+                "mode": mode,
+                "k": k,
+                "collection": collection,
+            },
+        )
+
+    def conversation_history(
+        self, session_id: str, *, collection: str = "default"
+    ) -> dict[str, Any]:
+        """The recent turns of a conversation session."""
+        return self._request(
+            "GET",
+            f"/conversation/{quote(session_id, safe='')}/history",
+            params={"collection": collection},
+        )
+
+    def delete_conversation(
+        self, session_id: str, *, collection: str = "default"
+    ) -> dict[str, Any]:
+        """Delete a conversation session."""
+        return self._request(
+            "DELETE",
+            f"/conversation/{quote(session_id, safe='')}",
+            params={"collection": collection},
         )
 
     def compare(
@@ -212,15 +300,11 @@ class NeuralSearchClient:
 
     def get_document(self, doc_id: str, *, collection: str = "default") -> dict[str, Any] | None:
         """A document's passages and metadata."""
-        return self._request(
-            "GET", f"/documents/{doc_id}", params={"collection": collection}
-        )
+        return self._request("GET", f"/documents/{doc_id}", params={"collection": collection})
 
     def delete_document(self, doc_id: str, *, collection: str = "default") -> dict[str, Any]:
         """Delete a document and all its passages (needs a write key)."""
-        return self._request(
-            "DELETE", f"/documents/{doc_id}", params={"collection": collection}
-        )
+        return self._request("DELETE", f"/documents/{doc_id}", params={"collection": collection})
 
     # ------------------------------------------------------------------- health
     def health(self) -> dict[str, Any]:
@@ -239,7 +323,7 @@ class NeuralSearchClient:
         """Prometheus text exposition."""
         response = self._client.get("/metrics", headers=self._headers())
         if response.status_code >= 400:
-            raise NeuralSearchError(response.status_code, response.text)
+            raise self._error(response)
         return response.text
 
     # ------------------------------------------------------------------- misc
@@ -247,7 +331,7 @@ class NeuralSearchClient:
         """The demo UI HTML."""
         response = self._client.get("/")
         if response.status_code >= 400:
-            raise NeuralSearchError(response.status_code, response.text)
+            raise self._error(response)
         return response.text
 
     def close(self) -> None:

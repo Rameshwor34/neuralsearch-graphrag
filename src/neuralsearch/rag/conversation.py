@@ -78,11 +78,7 @@ class ConversationManager:
 
     def _expire(self, now: float | None = None) -> None:
         now = now or time.time()
-        dead = [
-            sid
-            for sid, s in self._sessions.items()
-            if now - s.last_access > self.idle_ttl_s
-        ]
+        dead = [sid for sid, s in self._sessions.items() if now - s.last_access > self.idle_ttl_s]
         for sid in dead:
             del self._sessions[sid]
 
@@ -113,11 +109,14 @@ class ConversationManager:
         full_question = f"{context}\n\nQ: {question}" if context else question
         answer = self.answerer.answer(full_question, mode=mode, k=k)
 
-        turn: ConversationTurn
+        # The session can be deleted or expire while the answer is generated.
+        # The caller still receives its turn; it is only recorded if the session
+        # is still present, so a deleted session is never resurrected.
         with self._lock:
             session = self._sessions.get(session_id)
+            index = len(session.turns) if session is not None else 0
+            turn = ConversationTurn(question=question, answer=answer, index=index)
             if session is not None:
-                turn = ConversationTurn(question=question, answer=answer, index=len(session.turns))
                 session.turns.append(turn)
                 if len(session.turns) > self.max_turns:
                     session.turns = session.turns[-self.max_turns :]

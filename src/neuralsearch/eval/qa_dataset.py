@@ -139,7 +139,7 @@ def from_beir(
             if grade > 0 and doc_id in dataset.corpus
         }
         answers: list[str] = []
-        for doc_id in list(rel)[:answers_per_query]:
+        for doc_id in sorted(rel)[:answers_per_query]:
             text = dataset.text(doc_id)
             span = _best_answer_span(text, question)
             if span and span not in answers:

@@ -282,9 +282,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if command == "add":
         if len(rest) < 2:
-            sys.stderr.write(
-                "usage: python -m neuralsearch.experiment add <name> <results_json>\n"
-            )
+            sys.stderr.write("usage: python -m neuralsearch.experiment add <name> <results_json>\n")
             return 2
         exp = registry.get(rest[0])
         record = json.loads(Path(rest[1]).read_text(encoding="utf-8"))

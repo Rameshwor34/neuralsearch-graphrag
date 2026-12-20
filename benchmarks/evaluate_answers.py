@@ -168,11 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         k=args.k,
         seed=args.seed,
     )
-    summary = {
-        k: v
-        for k, v in record.items()
-        if k != "rows"
-    }
+    summary = {k: v for k, v in record.items() if k != "rows"}
     print(json.dumps(summary, indent=2))
 
     if args.out:

@@ -29,7 +29,7 @@ class FakeBEIRDataset:
 
     def corpus_texts(self) -> tuple[list[str], list[str]]:
         ids = list(self.corpus)
-        texts = [f"{d.get('title','')} {d.get('text','')}".strip() for d in self.corpus.values()]
+        texts = [f"{d.get('title', '')} {d.get('text', '')}".strip() for d in self.corpus.values()]
         return ids, texts
 
     def text(self, doc_id: str) -> str:
@@ -149,3 +149,19 @@ def test_qa_dataset_as_dict() -> None:
     assert d["queries"] == 3
     assert d["answered"] == 2
     assert len(d["items"]) == 3
+
+
+def test_from_beir_answer_documents_are_sorted_not_set_order() -> None:
+    beir = FakeBEIRDataset(
+        corpus={
+            "d9": {"text": "aspirin reduces heart attack risk."},
+            "d1": {"text": "aspirin thins the blood."},
+            "d5": {"text": "aspirin helps some patients."},
+        },
+        queries={"q1": "aspirin heart attack"},
+        qrels={"q1": {"d9": 1, "d1": 1, "d5": 1}},
+    )
+    qa = from_beir(beir, answers_per_query=1)  # type: ignore[arg-type]
+    assert qa.items[0].answers == ["aspirin thins the blood."]
+    # All relevant documents are still recorded in sorted order in the export.
+    assert qa.as_dict()["items"][0]["relevant_docs"] == ["d1", "d5", "d9"]

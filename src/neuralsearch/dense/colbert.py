@@ -56,7 +56,7 @@ class ColBERTIndex:
 
     def __init__(self) -> None:
         self.embeddings: np.ndarray | None = None  # (total_tokens, dim), normalised
-        self.offsets: np.ndarray | None = None     # (n_passages + 1,) int64
+        self.offsets: np.ndarray | None = None  # (n_passages + 1,) int64
         self.corpus_ids: list[str] = []
         self.build_time_s: float = 0.0
         self.dead: set[int] = set()
@@ -71,9 +71,7 @@ class ColBERTIndex:
         return self._positions
 
     # ------------------------------------------------------------------ build
-    def build(
-        self, passage_embeddings: Sequence[np.ndarray], corpus_ids: Sequence[str]
-    ) -> None:
+    def build(self, passage_embeddings: Sequence[np.ndarray], corpus_ids: Sequence[str]) -> None:
         """Build from one ``(tokens, dim)`` array per passage."""
         start = time.perf_counter()
         self.corpus_ids = list(corpus_ids)
@@ -115,9 +113,9 @@ class ColBERTIndex:
         for i in range(start):
             new_offsets[i] = running
             running += int(old_offsets[i + 1] - old_offsets[i])
-        for i in range(start, len(self.corpus_ids)):
-            new_offsets[i] = running
-            running += int(new_embeddings.shape[0])
+        for j, part in enumerate(parts):
+            new_offsets[start + j] = running
+            running += int(part.shape[0])
         new_offsets[len(self.corpus_ids)] = running
         self.offsets = new_offsets
         self.embeddings = np.vstack([old_embeddings, new_embeddings])
@@ -170,9 +168,7 @@ class ColBERTIndex:
             return int(self.embeddings.shape[1])
         return 0
 
-    def search_vector(
-        self, query_embeddings: np.ndarray, k: int = 100
-    ) -> list[tuple[int, float]]:
+    def search_vector(self, query_embeddings: np.ndarray, k: int = 100) -> list[tuple[int, float]]:
         """MaxSim of normalised ``(q_len, dim)`` query tokens vs every passage.
 
         Returns ``(position, score)`` pairs, best first. Dead positions are
@@ -351,9 +347,7 @@ class ColBERTEncoder:
             if reason is None:
                 embeddings = np.load(emb_path, mmap_mode="r", allow_pickle=False)
                 offsets = np.load(off_path, mmap_mode="r", allow_pickle=False)
-                return [
-                    embeddings[s:e] for s, e in itertools.pairwise(offsets)
-                ]
+                return [embeddings[s:e] for s, e in itertools.pairwise(offsets)]
             logger.info("re-encoding colbert corpus %s: %s", dataset, reason)
         tokens = self.encode_passage_tokens(materialised)
         if not tokens:
@@ -417,6 +411,7 @@ class ColBERTRetriever:
     """
 
     name = "colbert"
+
     def __init__(
         self,
         encoder: ColBERTEncoder,
@@ -425,13 +420,17 @@ class ColBERTRetriever:
         label: str | None = None,
     ) -> None:
         self.encoder = encoder
-        self.corpus_ids = list(corpus_ids)
         self.index = ColBERTIndex()
         self.index.build(passage_embeddings, corpus_ids)
         # Recent query token embeddings (a query always encodes the same way).
         self._cache: TTLCache[np.ndarray] = TTLCache(maxsize=4096)
         if label:
             self.name = label
+
+    @property
+    def corpus_ids(self) -> list[str]:
+        """The index's live id list, updated by add, replace and compact."""
+        return self.index.corpus_ids
 
     # ---------------------------------------------------------------- changes
     def add(self, doc_ids: Sequence[str], passage_embeddings: Sequence[np.ndarray]) -> None:
@@ -458,10 +457,11 @@ class ColBERTRetriever:
 
     def search(self, query: str, k: int = 100) -> list[tuple[str, float]]:
         hits = self.index.search_vector(self._encode_query(query), k=k + len(self.index.dead))
+        corpus_ids = self.index.corpus_ids
         return [
-            (self.corpus_ids[i], float(score))
+            (corpus_ids[i], float(score))
             for i, score in hits
-            if 0 <= i < len(self.corpus_ids) and i not in self.index.dead
+            if 0 <= i < len(corpus_ids) and i not in self.index.dead
         ][:k]
 
     def stats(self) -> dict[str, Any]:
