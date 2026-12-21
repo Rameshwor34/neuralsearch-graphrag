@@ -2,6 +2,8 @@
 
 # NeuralSearch + GraphRAG
 
+[**Open website**](https://rameshwor34.github.io/neuralsearch-graphrag/)
+
 **A retrieval stack built from parts and measured end to end:**
 own BM25, own HNSW in Python and C++, dense and learned-sparse encoders,
 fusion, reranking, a GraphRAG layer, a query router and cited answers.
