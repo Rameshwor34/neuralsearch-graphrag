@@ -118,6 +118,24 @@ td.nb.neg{background:linear-gradient(90deg,color-mix(in srgb,var(--accent2) 18%,
 .tsmsg{min-height:3em;color:var(--muted);font-size:15px}.tsmap{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.tsmap span{font:13px var(--fm);padding:4px 10px;border-radius:6px;background:color-mix(in srgb,var(--accent2) 12%,transparent)}
 body.h-live .hero-art,body.h-chart .hero-art,body.h-figure .hero-art,body.h-terminal .hero-art,body.h-twosum .hero-art,body.h-stats .hero-art{padding:0;background:none;border:0;box-shadow:none}
 @media(max-width:760px){.top .by{display:none}.live iframe{height:360px}.statwall{grid-template-columns:1fr}}
+
+/* YouTube video cards */
+.videos{list-style:none;margin:1.2rem 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:1rem}
+.vcard{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface);display:flex;flex-direction:column;transition:transform .15s ease,box-shadow .15s ease}
+.vcard:hover{transform:translateY(-2px);box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.vthumb{position:relative;display:block;aspect-ratio:16/9;background:#111;overflow:hidden}
+.vthumb img{width:100%;height:100%;object-fit:cover;display:block;margin:0;border:0;border-radius:0}
+.vplay{position:absolute;inset:0;display:grid;place-items:center;opacity:.9;transition:opacity .15s ease}
+.vthumb:hover .vplay{opacity:1}
+.vthumb:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+.vmeta{padding:.75rem .9rem .9rem;display:flex;flex-direction:column;gap:.3rem}
+.vtitle{font-weight:600;line-height:1.3;color:var(--ink);text-decoration:none;font-size:.95rem}
+.vtitle:hover{text-decoration:underline}
+.vchan{font-size:.85rem;color:var(--accent);text-decoration:none;font-weight:600}
+.vchan::before{content:"";display:inline-block;width:.55em;height:.55em;border-radius:50%;background:#f00;margin-right:.4em;vertical-align:.08em}
+.vchan:hover{text-decoration:underline}
+.vmeta p{margin:0;font-size:.85rem;color:var(--muted);line-height:1.45}
+body.read .videos{grid-template-columns:1fr 1fr}
 .layout-docs .hero{display:grid;grid-template-columns:1.2fr .8fr;gap:5%;align-items:center;padding:56px 0 8px}
 .layout-docs .hero-art{border:1px solid var(--line);border-radius:18px;background:var(--surface);padding:18px}
 .layout-docs .docs-grid{display:grid;grid-template-columns:260px minmax(0,1fr);gap:56px;align-items:start}
